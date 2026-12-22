@@ -9,6 +9,9 @@ import { Splitter } from './Splitter';
 import { StatusBar } from './StatusBar';
 import { Waterfall } from './Waterfall';
 
+/** From package.json, filled in by Vite. */
+declare const __VERSION__: string;
+
 export function Shell(props: { app: App }) {
   const app = props.app;
 
@@ -61,6 +64,9 @@ export function Shell(props: { app: App }) {
           <button aria-pressed={app.muted()} title="Key M" onClick={() => app.setMuted(!app.muted())}>{app.muted() ? 'Muted' : 'Mute'}</button>
           <input type="range" aria-label="Volume" min={0} max={1} step={0.01} value={app.settings.volume}
             onInput={(e) => app.setSettings('volume', e.currentTarget.valueAsNumber)} />
+        </div>
+        <div class="title" title={`Phasent web SDR (by OH3HZB) v${__VERSION__}`}>
+          Phasent web SDR (OH3HZB) <small>v{__VERSION__}</small>
         </div>
         <Show when={app.recording()}>
           {(r) => (

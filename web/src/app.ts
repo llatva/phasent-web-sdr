@@ -237,13 +237,13 @@ function createApp() {
         : `Continuing without radio control: ${explain(e)}`;
     }
     const bulk = await engine.knownBulkDevice();
-    if (bulk) await start('bulk', 'PhasentRX', () => engine.startBulk(bulk, settings.swapIq, params(), settings.outputDevice));
-    else await start('audio', 'PhasentRX (USB audio)', () => engine.startUsbAudio(settings.swapIq, params(), settings.outputDevice));
+    if (bulk) await start('bulk', 'Bulk USB', () => engine.startBulk(bulk, settings.swapIq, params(), settings.outputDevice));
+    else await start('audio', 'USB audio', () => engine.startUsbAudio(settings.swapIq, params(), settings.outputDevice));
     if (warning && !message()) setMessage(warning);
   }
 
   const connectBulk = () =>
-    start('bulk', 'PhasentRX', async () =>
+    start('bulk', 'Bulk USB', async () =>
       engine.startBulk(await engine.requestBulkDevice(), settings.swapIq, params(), settings.outputDevice));
 
   async function stop(): Promise<void> {

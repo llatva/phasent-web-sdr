@@ -1,6 +1,21 @@
-# phasent-web-sdr
+# Phasent web SDR
 
-Operate the PhasentRX SDR in the browser: waterfall, demodulation and radio control, with no server-side processing. See [PLAN.md](PLAN.md) for the design and status.
+Operate the PhasentRX SDR receiver in the browser, by OH3HZB. All signal processing runs on your computer; the server only delivers the page.
+
+![Spectrum and waterfall between the receiver and view panels, with Morse decoded to text at the bottom](docs/screenshot.png)
+
+*The built-in demo signals, with a CW beacon being decoded.*
+
+- Spectrum and waterfall drawn with WebGL
+- USB, LSB, CW, AM, synchronous AM and narrow FM
+- Morse decoder, 5 to 60 words per minute
+- Noise reduction, noise blanker, automatic notch, equaliser and squelch
+- Tuning and gain control of the radio over USB
+- I/Q and audio recording, and playback of I/Q recordings
+- Bookmarks, amateur band markers, and predefined or custom themes
+- Settings kept in the browser, with export and import as a file
+
+It needs Chrome, Edge or Chromium on a desktop computer. The current radio firmware delivers only about half of its samples over USB audio, so reception from the radio is distorted for now; the app shows a notice when this happens. See [PLAN.md](PLAN.md) for the design and status.
 
 ## Run it
 
@@ -45,8 +60,16 @@ make test-browser   # real browser, includes a simulated radio
 make build          # release build in web/dist
 ```
 
-Run `make` for all targets. Playwright needs its browser once: `cd web && npx playwright install chromium`. Or set `CHROME` to the path of an installed one.
+Run `make` for all targets. The version shown in the top row comes from [web/package.json](web/package.json). Playwright needs its browser once: `cd web && npx playwright install chromium`. Or set `CHROME` to the path of an installed one.
 
 Deploy `web/dist` to any static host that sends the headers in [web/public/_headers](web/public/_headers). Cloudflare Pages and Netlify read that file directly.
 
 The proposed firmware interface for full-bandwidth I/Q is in [docs/iq-protocol.md](docs/iq-protocol.md).
+
+## Licence
+
+Copyright (C) 2026 Lasse Latva (OH3HZB)
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.

@@ -346,6 +346,17 @@ test('the status row reports losses for a while, then calms down', async ({ page
   await expect(lost).toHaveAttribute('data-state', 'off', { timeout: 12_000 });
 });
 
+test('the top row shows name and version without wrapping', async ({ page }) => {
+  const title = page.locator('.title');
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+  await expect(title).toHaveText(`Phasent web SDR (by OH3HZB) v${version}`);
+  const height = async () => (await page.locator('.bar').boundingBox())!.height;
+  const before = await height();
+  await demo(page);
+  expect(await height()).toBe(before);
+  expect(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+});
+
 test('both panels fit without scrolling, collapse separately and are remembered', async ({ page }) => {
   const left = page.getByRole('complementary', { name: 'Receiver settings' });
   const right = page.getByRole('complementary', { name: 'View settings' });

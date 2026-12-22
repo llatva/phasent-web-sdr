@@ -20,7 +20,7 @@ input[type='range'], input[type='checkbox'] { accent-color: var(--accent); margi
 .shell { height: 100%; display: grid; grid: 'bar bar bar' auto 'left main right' minmax(0, 1fr) 'status status status' auto / auto minmax(0, 1fr) auto; }
 
 .bar {
-  grid-area: bar; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px;
+  grid-area: bar; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
   padding: 6px 12px; background: var(--surface); border-bottom: 1px solid var(--line);
 }
 .dial, .dial-input { font: 500 30px/1.1 var(--mono); letter-spacing: -0.01em; }
@@ -37,14 +37,17 @@ input[type='range'], input[type='checkbox'] { accent-color: var(--accent); margi
 .modes button:last-child { border-radius: 0 4px 4px 0; }
 .modes button[aria-checked='true'] { background: var(--accent); color: var(--onAccent); border-color: var(--accent); }
 
-.smeter { display: grid; grid-template-columns: auto auto 1fr; column-gap: 10px; width: 210px; font-family: var(--mono); font-size: 12px; }
+.smeter { display: grid; grid-template-columns: auto auto 1fr; column-gap: 10px; width: 185px; font-family: var(--mono); font-size: 12px; }
 .smeter-bar { grid-column: 1 / -1; height: 8px; background: var(--raised); border-radius: 2px; overflow: hidden; margin-bottom: 3px; }
 .smeter-bar i { display: block; height: 100%; background: var(--accent); transform-origin: 0 0; width: 100%; }
 .smeter .flag { text-align: right; font-family: system-ui, sans-serif; color: var(--warn); }
 .dim { color: var(--dim); }
 
 .volume { display: flex; align-items: center; gap: 8px; }
-.volume input { width: 100px; }
+.volume input { width: 90px; }
+/* Takes the space that is left, so that it never causes a second row. */
+.title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.title small { font: 12px var(--mono); color: var(--dim); }
 .volume button[aria-pressed='true'] { color: var(--warn); border-color: var(--warn); }
 .source { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: auto; }
 .source span { color: var(--dim); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -140,7 +140,7 @@ Each block starts with a fixed header:
 
 The Morse decoder branches off after the channel filter, so AGC, squelch and noise reduction do not affect it. It finds the tone nearest the dial, filters it to suit the sending speed, estimates that speed (5–60 WPM) from the timing and decides about 0.8 s behind the signal. `cargo test -p phasent-dsp cw::tests::table -- --ignored --nocapture` prints its error rates against noise and speed.
 
-Digital modes branch off after step 7, before AGC, noise reduction and EQ. Order: RTTY, PSK31, then FT8. FT8 runs in its own worker, needs an accurate computer clock, and needs a licence check if an existing decoder is used.
+Digital modes branch off after step 7, before AGC, noise reduction and EQ. Order: RTTY, PSK31, then FT8. FT8 runs in its own worker, needs an accurate computer clock, and any existing decoder used must be compatible with this project's licence, GPL-3.0-or-later.
 
 Broadcast FM is out of scope: its roughly 200 kHz channel is wider than the receiver's 93.75 kHz.
 
@@ -253,6 +253,5 @@ W1, W2 and most of W4 can be built with generated or recorded I/Q, so they do no
 
 ## 16. Open questions
 
-1. Which licence will the project use? This decides which existing decoders can be included.
-2. Which static host and domain? Cloudflare Pages and Netlify both support the headers.
-3. Should the app update the radio's firmware? The plan assumes not.
+1. Which static host and domain? Cloudflare Pages and Netlify both support the headers.
+2. Should the app update the radio's firmware? The plan assumes not.
