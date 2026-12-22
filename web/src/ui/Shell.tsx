@@ -1,0 +1,158 @@
+import { createSignal, For, onCleanup, Show } from 'solid-js';
+import type { App } from '../app';
+import { MODES, Stat, type Mode } from '../shared/types';
+import { Dial } from './Dial';
+import { sUnits } from './format';
+import { Panel } from './Panel';
+import { Waterfall } from './Waterfall';
+
+const MODE_NAMES: Record<Mode, string> = { usb: 'USB', lsb: 'LSB', cw: 'CW', am: 'AM', sam: 'SAM', nfm: 'FM' };
+
+export function Shell(props: { app: App }) {
+  const app = props.app;
+
+  function key(e: KeyboardEvent): void {
+    const t = e.target as HTMLElement;
+    if (e.ctrlKey || e.metaKey || e.altKey || t.closest('input, select, textarea')) return;
+    const { step, dialHz } = app.settings;
+    const { mid, span } = app.view();
+    const actions: Record<string, () => void> = {
+      ArrowRight: () => app.tune(dialHz + step * (e.shiftKey ? 10 : 1)),
+      ArrowLeft: () => app.tune(dialHz - step * (e.shiftKey ? 10 : 1)),
+      '+': () => app.setView(dialHz - app.centre(), span / 1.5),
+      '-': () => app.setView(mid, span * 1.5),
+      m: () => app.setMuted(!app.muted()),
+      p: () => app.setSettings('panelOpen', (v) => !v),
+    };
+    MODES.forEach((m, k) => (actions[k + 1] = () => app.setMode(m)));
+    const action = actions[e.key];
+    if (!action) return;
+    e.preventDefault();
+    action();
+  }
+  addEventListener('keydown', key);
+  onCleanup(() => removeEventListener('keydown', key));
+
+  return (
+    <div class="shell" classList={{ 'with-panel': app.settings.panelOpen }}>
+      <header class="bar">
+        <Dial app={app} />
+        <div class="modes" role="radiogroup" aria-label="Mode">
+          <For each={MODES}>
+            {(m, k) => (
+              <button role="radio" aria-checked={app.settings.mode === m} title={`Key ${k() + 1}`} onClick={() => app.setMode(m)}>
+                {MODE_NAMES[m]}
+              </button>
+            )}
+          </For>
+        </div>
+        <SMeter app={app} />
+        <div class="volume">
+          <button aria-pressed={app.muted()} title="Key M" onClick={() => app.setMuted(!app.muted())}>{app.muted() ? 'Muted' : 'Mute'}</button>
+          <input type="range" aria-label="Volume" min={0} max={1} step={0.01} value={app.settings.volume}
+            onInput={(e) => app.setSettings('volume', e.currentTarget.valueAsNumber)} />
+        </div>
+        <Show when={app.running()}>
+          {(r) => (
+            <div class="source">
+              <span title={r().label}>{r().label}</span>
+              <button onClick={() => void app.stop()}>Stop</button>
+            </div>
+          )}
+        </Show>
+        <button class="toggle" aria-expanded={app.settings.panelOpen} title="Key P" onClick={() => app.setSettings('panelOpen', (v) => !v)}>
+          Settings
+        </button>
+      </header>
+      <main>
+        <Waterfall app={app} />
+        <Show when={!app.running()}>
+          <Start app={app} />
+        </Show>
+        <Notices app={app} />
+      </main>
+      <Show when={app.settings.panelOpen}>
+        <Panel app={app} />
+      </Show>
+    </div>
+  );
+}
+
+function SMeter(props: { app: App }) {
+  const [v, setV] = createSignal({ dbm: -200, flags: 0 });
+  const timer = setInterval(() => {
+    const st = props.app.engine.stats;
+    const { smeterOffset, gainDb } = props.app.settings;
+    setV({ dbm: props.app.running() ? st[Stat.LevelDbfs] + smeterOffset - gainDb : -200, flags: st[Stat.Flags] });
+  }, 80);
+  onCleanup(() => clearInterval(timer));
+  // S0 to S9 takes 60 % of the bar, S9+60 the rest.
+  const fill = () => {
+    const d = v().dbm + 73;
+    return Math.max(0, Math.min(1, d < 0 ? 0.6 * (1 + d / 54) : 0.6 + (0.4 * d) / 60));
+  };
+  const calibrated = () => props.app.settings.smeterOffset !== 0;
+  return (
+    <div class="smeter" title={calibrated() ? 'Signal level' : 'Signal level, not calibrated: set S-meter calibration under Radio'}>
+      <div class="smeter-bar"><i style={{ transform: `scaleX(${fill()})` }} /></div>
+      <span>{props.app.running() ? sUnits(v().dbm) : '–'}</span>
+      <span class="dim">{props.app.running() ? `${Math.round(v().dbm)} ${calibrated() ? 'dBm' : 'dBFS'}` : ''}</span>
+      <span class="flag">
+        {!props.app.running() ? '' : !(v().flags & 1) ? 'Squelched' : props.app.settings.mode === 'sam' ? (v().flags & 2 ? 'Locked' : 'No lock') : ''}
+      </span>
+    </div>
+  );
+}
+
+function Start(props: { app: App }) {
+  let picker!: HTMLInputElement;
+  return (
+    <div class="start">
+      <button class="primary" disabled={props.app.busy()} onClick={() => void props.app.connect()}>
+        {props.app.busy() ? 'Connecting…' : 'Connect PhasentRX'}
+      </button>
+      <div class="row">
+        <button disabled={props.app.busy()} onClick={() => void props.app.demo()}>Demo signals</button>
+        <button disabled={props.app.busy()} onClick={() => picker.click()}>Open I/Q recording…</button>
+        <Show when={navigator.usb}>
+          <button disabled={props.app.busy()} title="Needs firmware with the bulk I/Q interface" onClick={() => void props.app.connectBulk()}>
+            Bulk USB…
+          </button>
+        </Show>
+      </div>
+      <input ref={picker} type="file" accept=".wav,audio/wav" hidden data-testid="iq-file"
+        onChange={(e) => {
+          const f = e.currentTarget.files?.[0];
+          e.currentTarget.value = '';
+          if (f) void props.app.openFile(f);
+        }} />
+    </div>
+  );
+}
+
+function Notices(props: { app: App }) {
+  const [short, setShort] = createSignal(0);
+  const timer = setInterval(() => {
+    const r = props.app.running();
+    const got = props.app.engine.stats[Stat.InputRate];
+    setShort(r?.kind === 'audio' && got > 0 && got < r.rate * 0.97 ? got / r.rate : 0);
+  }, 1000);
+  onCleanup(() => clearInterval(timer));
+  return (
+    <div class="notices" role="status">
+      <Show when={props.app.message()}>
+        <p>
+          {props.app.message()} <button onClick={() => props.app.setMessage('')}>Dismiss</button>
+        </p>
+      </Show>
+      <Show when={short()}>
+        <p>
+          Only {Math.round(short() * 100)} % of the samples arrive from the radio, so reception is distorted. This needs a firmware fix (PLAN.md, section 1).
+        </p>
+      </Show>
+      <Show when={props.app.running()?.kind === 'audio' && props.app.rate() < 90_000}>
+        <p class="quiet">The browser limits USB audio to {props.app.rate() / 1000} kHz, about half of the receiver’s bandwidth.</p>
+      </Show>
+    </div>
+  );
+}

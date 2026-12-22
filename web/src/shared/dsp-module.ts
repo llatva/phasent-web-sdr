@@ -1,0 +1,39 @@
+import wasmUrl from '../wasm/dsp.wasm?url';
+
+/** Exports of crates/dsp-wasm. */
+export interface DspExports {
+  memory: WebAssembly.Memory;
+  max_frames(): number;
+  input_ptr(): number;
+  audio_ptr(): number;
+  rx_init(rate: number, outRate: number): void;
+  rx_process(frames: number): number;
+  rx_set_offset(hz: number): void;
+  rx_set_mode(mode: number, lo: number, hi: number, pitch: number): void;
+  rx_set_agc(releaseMs: number, manualDb: number): void;
+  rx_set_eq(band: number, gainDb: number): void;
+  rx_set_volume(v: number): void;
+  rx_set_squelch(dbfs: number): void;
+  rx_set_auto_balance(on: number): void;
+  rx_set_trim(trim: number): void;
+  rx_level(): number;
+  rx_flags(): number;
+  spec_init(n: number): void;
+  spec_feed(frames: number): void;
+  spec_compute(avg: number, decay: number): void;
+  spec_levels(): number;
+  spec_floor(): number;
+  spec_columns(start: number, end: number, width: number): number;
+  spec_reset_trace(): void;
+}
+
+export async function compileDsp(): Promise<WebAssembly.Module> {
+  const response = await fetch(wasmUrl);
+  if (!response.ok) throw new Error(`Could not load the DSP module (HTTP ${response.status})`);
+  return WebAssembly.compile(await response.arrayBuffer());
+}
+
+export async function instantiateDsp(module: WebAssembly.Module): Promise<DspExports> {
+  const instance = await WebAssembly.instantiate(module, {});
+  return instance.exports as unknown as DspExports;
+}

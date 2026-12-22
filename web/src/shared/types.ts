@@ -1,0 +1,86 @@
+import type { Ring } from './ring';
+
+export type Mode = 'usb' | 'lsb' | 'cw' | 'am' | 'sam' | 'nfm';
+/** Order matches `Mode` in crates/dsp/src/receiver.rs. */
+export const MODES: readonly Mode[] = ['usb', 'lsb', 'cw', 'am', 'sam', 'nfm'];
+
+/** Slots of the shared Float64Array that workers and worklets report into. */
+export const Stat = {
+  /** Set by the main thread: frequency at the centre of the I/Q stream. */
+  CentreHz: 0,
+  LevelDbfs: 1,
+  Flags: 2,
+  DspLoad: 3,
+  AudioFillMs: 4,
+  Underruns: 5,
+  LostFrames: 6,
+  InputRate: 7,
+  RowMs: 8,
+  Fps: 9,
+  RangeMin: 10,
+  RangeMax: 11,
+  Trim: 12,
+  SourceGaps: 13,
+  COUNT: 16,
+} as const;
+
+export interface DspParams {
+  /** Dial minus stream centre. */
+  offset: number;
+  mode: Mode;
+  lo: number;
+  hi: number;
+  pitch: number;
+  agcMs: number;
+  manualDb: number;
+  volume: number;
+  squelchDbfs: number;
+  autoBalance: boolean;
+  eq: number[];
+}
+
+export type DspMessage =
+  | { type: 'start'; module: WebAssembly.Module; iq: Ring; audio: Ring; stats: SharedArrayBuffer; rate: number; outRate: number; params: DspParams }
+  | { type: 'params'; params: DspParams }
+  | { type: 'stop' };
+
+export interface RenderConfig {
+  fftSize: number;
+  rowsPerSecond: number;
+  autoRange: boolean;
+  min: number;
+  max: number;
+  averaging: number;
+  peakHold: boolean;
+  /** Heights in CSS pixels. */
+  traceHeight: number;
+  scaleHeight: number;
+  /** 256 RGBA entries. */
+  gradient: Uint8Array;
+  background: [number, number, number];
+  trace: [number, number, number];
+}
+
+export type RenderMessage =
+  | { type: 'init'; canvas: OffscreenCanvas; module: WebAssembly.Module; stats: SharedArrayBuffer }
+  | { type: 'source'; iq: Ring; rate: number }
+  | { type: 'config'; config: RenderConfig }
+  | { type: 'size'; width: number; height: number; dpr: number }
+  | { type: 'view'; f0: number; f1: number };
+
+export type SourceMessage =
+  | { type: 'generator'; iq: Ring; stats: SharedArrayBuffer; rate: number }
+  | { type: 'file'; iq: Ring; stats: SharedArrayBuffer; file: File; info: WavInfo; swap: boolean }
+  | { type: 'webusb'; iq: Ring; stats: SharedArrayBuffer; serialNumber: string | undefined; rate: number; swap: boolean }
+  | { type: 'stop' };
+
+/** Source worker to main thread. */
+export type SourceEvent = { type: 'error'; message: string } | { type: 'centre'; hz: number };
+
+export interface WavInfo {
+  rate: number;
+  bits: 16 | 24 | 32;
+  float: boolean;
+  dataStart: number;
+  frames: number;
+}
