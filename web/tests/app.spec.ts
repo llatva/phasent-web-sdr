@@ -357,6 +357,27 @@ test('the top row shows name and version without wrapping', async ({ page }) => 
   expect(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 });
 
+test('the retro theme uses its own font and fits like the others', async ({ page }) => {
+  await page.getByRole('combobox', { name: 'Theme' }).selectOption('Retro terminal');
+  await demo(page);
+  await page.evaluate((hz) => {
+    phasent.setMode('cw');
+    phasent.tune(hz);
+    phasent.addBookmark('Beacon');
+    phasent.setSettings({ agc: 'off', notch: true, autoRange: false, rangeMin: -115, rangeMax: -50 });
+  }, CENTRE + SIGNALS.cw);
+  expect(await page.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replaceAll('"', '')))).toEqual(['Phasent Retro']);
+  await page.waitForTimeout(6000);
+  await page.screenshot({ path: 'test-results/retro.png' });
+  for (const sel of ['.left', '.right']) expect(await page.locator(sel).evaluate((el) => el.scrollHeight - el.clientHeight), sel).toBe(0);
+  expect((await page.locator('.bar').boundingBox())!.height).toBeLessThan(50);
+  expect(await page.locator('.title').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+
+  await page.getByRole('button', { name: 'Customise' }).click();
+  await page.getByRole('combobox', { name: 'Font' }).selectOption('Normal');
+  expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toContain('system-ui');
+});
+
 test('both panels fit without scrolling, collapse separately and are remembered', async ({ page }) => {
   const left = page.getByRole('complementary', { name: 'Receiver settings' });
   const right = page.getByRole('complementary', { name: 'View settings' });

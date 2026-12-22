@@ -58,6 +58,13 @@ describe('settings file', () => {
 });
 
 describe('themes', () => {
+  it('keep their font, and need none', () => {
+    const retro = THEMES.retro as Theme;
+    expect(themeFromJson(themeToJson(retro))).toEqual(retro);
+    expect(themeFromJson(themeToJson(THEMES.night as Theme))).not.toHaveProperty('font');
+    expect(isTheme({ ...retro, font: 'url(x)' })).toBe(false);
+  });
+
   it('have valid colours and full gradients', () => {
     for (const t of Object.values(THEMES)) {
       for (const c of [...Object.values(t.ui), t.trace, ...t.gradient]) expect(c).toMatch(/^#[0-9a-f]{6}$/);
@@ -87,7 +94,7 @@ describe('themes', () => {
   it('are shared as files', () => {
     const t = THEMES.night as Theme;
     expect(themeFromJson(themeToJson(t))).toEqual(t);
-    expect(() => themeFromJson(themeToJson({ ...t, gradient: ['#000000'] }))).toThrow('invalid colours');
+    expect(() => themeFromJson(themeToJson({ ...t, gradient: ['#000000'] }))).toThrow('invalid values');
     expect(() => themeFromJson(toJson(DEFAULTS))).toThrow('not a PhasentRX Web SDR theme');
   });
 });

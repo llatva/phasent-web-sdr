@@ -11,7 +11,7 @@ A browser-based SDR receiver for the PhasentRX. It reads I/Q over USB, shows a l
 | W3 Radio connection | USB audio and serial control work. Bulk USB is written against [docs/iq-protocol.md](docs/iq-protocol.md) but has no firmware to test with |
 | W4 SSB, CW, AM, filters, AGC, audio | Done, except the one-hour on-air test |
 | W5 | Done: synchronous AM, narrow FM, EQ, noise blanker, noise reduction, automatic notch |
-| W6 | Done: settings files, eight themes with editor, bookmarks, band markers, I/Q and audio recording |
+| W6 | Done: settings files, nine themes with editor, bookmarks, band markers, I/Q and audio recording |
 | W7, W8 | Not started |
 | F1–F3 (firmware) | Not started. F1 blocks useful reception: half of the samples are missing |
 
@@ -166,7 +166,7 @@ Layout: the waterfall fills the window. A slim top bar has frequency, mode and S
 
 **Themes**
 - A theme sets both the UI colours and the waterfall gradient.
-- Predefined: Phasent Dark, Light, Classic Blue, Viridis, Night Red, and three high contrast themes: Contrast Yellow, Orange and Green. Light uses the classic waterfall colours.
+- Predefined: Phasent Dark, Light, Classic Blue, Viridis, Night Red, and three high contrast themes: Contrast Yellow, Orange and Green, and Retro Terminal, which also changes the font. Light uses the classic waterfall colours.
 - Users can copy a theme, edit it and share it as JSON.
 
 **Recordings**

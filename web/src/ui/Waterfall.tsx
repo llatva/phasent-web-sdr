@@ -10,9 +10,13 @@ const EDGE_PX = 6;
 /** Reach of the border below the spectrum, and the least height it can have. */
 const BORDER_PX = 4;
 const TRACE_MIN = 40;
-const MONO = 'ui-monospace, "Cascadia Mono", Consolas, monospace';
-const LABEL_FONT = `11px ${MONO}`;
-const AXIS_FONT = `bold 13px ${MONO}`;
+const NORMAL = 'ui-monospace, "Cascadia Mono", Consolas, monospace';
+const RETRO = `"Phasent Retro", ${NORMAL}`;
+const FONTS = {
+  normal: { label: `11px ${NORMAL}`, axis: `bold 13px ${NORMAL}`, bandY: 31 },
+  // It has no bold, so the axis gets a larger size instead.
+  retro: { label: `13px ${RETRO}`, axis: `16px ${RETRO}`, bandY: 30 },
+} as const;
 
 export function Waterfall(props: { app: App }) {
   // The app object never changes; reading it once is intentional.
@@ -67,7 +71,8 @@ export function Waterfall(props: { app: App }) {
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, w, h);
     const top = app.traceHeight();
-    c.font = AXIS_FONT;
+    const font = FONTS[app.theme().font ?? 'normal'];
+    c.font = font.axis;
 
     // Level grid of the trace, 20 dB apart.
     const min = app.engine.stats[Stat.RangeMin];
@@ -117,7 +122,7 @@ export function Waterfall(props: { app: App }) {
       c.fillStyle = ui.dim;
       if (x > 38 && x < w - 38) c.fillText((f / 1000).toFixed(step < 100 ? 2 : step < 1000 ? 1 : 0), x, top + 14);
     }
-    c.font = LABEL_FONT;
+    c.font = font.label;
     // Amateur bands below the scale.
     for (const b of bandsIn(s.bandRegion, f0(), f0() + app.view().span)) {
       const x0 = Math.max(0, xOf(b.lo));
@@ -129,7 +134,7 @@ export function Waterfall(props: { app: App }) {
       if (x1 - x0 > 40) {
         c.fillStyle = ui.text;
         c.textAlign = 'left';
-        c.fillText(b.name, x0 + 6, top + 31);
+        c.fillText(b.name, x0 + 6, top + font.bandY);
         c.textAlign = 'center';
       }
     }
@@ -206,6 +211,10 @@ export function Waterfall(props: { app: App }) {
   };
 
   createEffect(draw);
+  // A canvas does not redraw by itself when its font has loaded.
+  createEffect(() => {
+    if (app.theme().font === 'retro') void document.fonts.load(FONTS.retro.axis).then(draw, () => {});
+  });
 
   type Drag = { kind: 'lo' | 'hi' | 'pan' | 'border'; x: number; y: number; mid: number; trace: number; moved: boolean };
   let drag: Drag | undefined;

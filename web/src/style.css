@@ -1,7 +1,21 @@
-:root {
-  font: 13px/1.4 system-ui, 'Segoe UI', sans-serif;
-  --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+/* VT323 is small for its size; the adjustment keeps the layout as it is with
+   the normal fonts. It has one weight, and smeared artificial bold looks bad. */
+@font-face {
+  font-family: 'Phasent Retro'; src: url('@fontsource/vt323/files/vt323-latin-400-normal.woff2') format('woff2');
+  font-weight: 100 900; font-display: swap; size-adjust: 125%;
 }
+:root {
+  --sans: system-ui, 'Segoe UI', sans-serif;
+  --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font: 13px/1.4 var(--sans);
+}
+:root[data-font='retro'] {
+  --mono: 'Phasent Retro', ui-monospace, monospace;
+  --sans: var(--mono);
+  font-variant-ligatures: none;
+}
+/* The IQ and CTRL lights keep their shape: it has a meaning. */
+:root[data-font='retro'] *:not(.light i) { border-radius: 0 !important; }
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); overflow: hidden; }
@@ -40,7 +54,7 @@ input[type='range'], input[type='checkbox'] { accent-color: var(--accent); margi
 .smeter { display: grid; grid-template-columns: auto auto 1fr; column-gap: 10px; width: 185px; font-family: var(--mono); font-size: 12px; }
 .smeter-bar { grid-column: 1 / -1; height: 8px; background: var(--raised); border-radius: 2px; overflow: hidden; margin-bottom: 3px; }
 .smeter-bar i { display: block; height: 100%; background: var(--accent); transform-origin: 0 0; width: 100%; }
-.smeter .flag { text-align: right; font-family: system-ui, sans-serif; color: var(--warn); }
+.smeter .flag { text-align: right; font-family: var(--sans); color: var(--warn); }
 .dim { color: var(--dim); }
 
 .volume { display: flex; align-items: center; gap: 8px; }

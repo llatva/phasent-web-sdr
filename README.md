@@ -44,7 +44,7 @@ On Linux, your user needs access to the serial port (usually the `dialout` group
 | Reduce noise | **Noise** on the left: noise reduction for hiss, blanker for clicks, notch for whistles |
 | Read Morse | Choose CW and tune to a signal; the text appears at the bottom of the waterfall. Turn it off with **Decode Morse** under **Filter** |
 | Record | **Record** on the left, I/Q or audio, into a folder you choose |
-| Make a theme | **Theme** on the right, then **Customise** |
+| Make a theme | **Theme** on the right, then **Customise**; colours and font can be changed |
 
 The bottom row shows whether reception works. **IQ** is the sample stream and **CTRL** the serial control: a filled circle is good, a square needs attention, a hollow circle is not in use. Lost samples and audio dropouts are highlighted for 10 seconds after a new one. More measurements are under **Diagnostics**.
 
@@ -73,3 +73,5 @@ Copyright (C) 2026 Lasse Latva (OH3HZB)
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
 
 This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
+The Retro terminal theme uses the font VT323, under the [SIL Open Font License](web/public/VT323-LICENSE.txt).

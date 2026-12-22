@@ -88,6 +88,8 @@ function Editor(props: { app: App }) {
       </label>
       <Select label="Style of controls" value={theme().scheme} onChange={(scheme) => edit((t) => ({ ...t, scheme }))}
         options={[['dark', 'Dark'], ['light', 'Light']]} />
+      <Select label="Font" value={theme().font ?? 'normal'} onChange={(font) => edit((t) => ({ ...t, font }))}
+        options={[['normal', 'Normal'], ['retro', 'Retro']]} />
       <div class="colours">
         <For each={COLOURS}>
           {([key, label]) => (

@@ -1,6 +1,27 @@
+# Build output
 /target/
-node_modules/
 /web/dist/
 /web/src/wasm/dsp.wasm
+*.tsbuildinfo
+
+# Dependencies
+node_modules/
+
+# Test output
 /web/test-results/
 /web/playwright-report/
+/web/blob-report/
+/web/coverage/
+
+# Local settings and secrets
+.env
+.env.*
+!.env.example
+/.claude/settings.local.json
+
+# Editors, systems and logs
+.vscode/
+.idea/
+*.swp
+.DS_Store
+*.log

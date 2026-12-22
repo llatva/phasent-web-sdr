@@ -1,6 +1,8 @@
 export interface Theme {
   name: string;
   scheme: 'dark' | 'light';
+  /** `retro` is a terminal font with square corners. Missing means normal. */
+  font?: 'normal' | 'retro';
   ui: Record<'bg' | 'surface' | 'raised' | 'line' | 'text' | 'dim' | 'accent' | 'onAccent' | 'warn', string>;
   trace: string;
   /** Waterfall colours from weakest to strongest, evenly spaced. */
@@ -70,6 +72,14 @@ export const THEMES = {
     trace: '#39ff14',
     gradient: ['#000000', '#052b08', '#0b7514', '#39ff14', '#c4ffb5', '#ffffff'],
   },
+  retro: {
+    name: 'Retro terminal',
+    scheme: 'dark',
+    font: 'retro',
+    ui: { bg: '#010802', surface: '#04120a', raised: '#0b2614', line: '#246b3c', text: '#8dffab', dim: '#55cc7c', accent: '#33ff66', onAccent: '#001a08', warn: '#ffb000' },
+    trace: '#33ff66',
+    gradient: ['#010802', '#04260e', '#0a5a24', '#18a843', '#4dff80', '#e6ffec'],
+  },
 } as const satisfies Record<string, Theme>;
 
 /** A predefined name, or a key of `customThemes`. */
@@ -91,6 +101,7 @@ export function isTheme(v: unknown): v is Theme {
   return (
     typeof t.name === 'string' && t.name.trim().length > 0 && t.name.length <= 60 &&
     (t.scheme === 'dark' || t.scheme === 'light') &&
+    (t.font === undefined || t.font === 'normal' || t.font === 'retro') &&
     typeof t.ui === 'object' && t.ui !== null &&
     Object.keys(THEMES.phasent.ui).every((k) => isColour(t.ui[k])) &&
     isColour(t.trace) &&
@@ -108,11 +119,11 @@ export function themeFromJson(text: string): Theme {
     throw new Error('The file is not valid JSON.');
   }
   if (raw?.app !== 'phasent-web-sdr' || !raw.theme) throw new Error('This is not a PhasentRX Web SDR theme file.');
-  if (!isTheme(raw.theme)) throw new Error('The theme has missing or invalid colours.');
+  if (!isTheme(raw.theme)) throw new Error('The theme has missing or invalid values.');
   // Copy known fields only, so that nothing else ends up in the settings.
-  const { name, scheme, ui, trace, gradient } = raw.theme as Theme;
+  const { name, scheme, font, ui, trace, gradient } = raw.theme as Theme;
   const known = Object.keys(THEMES.phasent.ui) as (keyof Theme['ui'])[];
-  return { name, scheme, trace, gradient: [...gradient], ui: Object.fromEntries(known.map((k) => [k, ui[k]])) as Theme['ui'] };
+  return { name, scheme, ...(font && { font }), trace, gradient: [...gradient], ui: Object.fromEntries(known.map((k) => [k, ui[k]])) as Theme['ui'] };
 }
 
 /** WCAG contrast ratio, 1 to 21. Normal text needs 4.5. */
@@ -145,6 +156,7 @@ export function gradientTexture(stops: readonly string[]): Uint8Array {
 export function applyTheme(theme: Theme): void {
   const root = document.documentElement;
   root.style.colorScheme = theme.scheme;
+  root.dataset.font = theme.font ?? 'normal';
   for (const [k, v] of Object.entries(theme.ui)) root.style.setProperty(`--${k}`, v);
 }
 
