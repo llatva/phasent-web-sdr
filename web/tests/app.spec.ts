@@ -100,6 +100,46 @@ const heard = (page: Page) =>
     return { hz, amp: (4 * Math.sqrt(best)) / n };
   });
 
+test('zooms with buttons, keys and Shift + drag', async ({ page }) => {
+  await demo(page);
+  const at = () => page.evaluate(() => ({ ...phasent.view(), dial: phasent.settings.dialHz - phasent.centre() }));
+  await page.evaluate((hz) => phasent.tune(hz), CENTRE + 25_000);
+  const zoom = page.getByRole('group', { name: 'Zoom' });
+  const place = (v: { mid: number; span: number; dial: number }) => (v.dial - v.mid) / v.span;
+  const before = await at();
+  await expect(zoom.getByRole('button', { name: 'Zoom out' })).toBeDisabled();
+  await zoom.getByRole('button', { name: 'Zoom in' }).click();
+  await zoom.getByRole('button', { name: 'Zoom in' }).click();
+  let v = await at();
+  expect(v.span).toBeCloseTo(93750 / 4);
+  expect(place(v)).toBeCloseTo(place(before));
+  await zoom.getByRole('button', { name: 'Zoom out' }).click();
+  expect((await at()).span).toBeCloseTo(93750 / 2);
+  await zoom.getByRole('button', { name: 'Full' }).click();
+  expect(await at()).toEqual(before);
+  await page.keyboard.press('+');
+  expect((await at()).span).toBeCloseTo(93750 / 1.5);
+  await page.keyboard.press('0');
+  expect(await at()).toEqual(before);
+  for (let k = 0; k < 9; k++) await page.keyboard.press('+');
+  await page.keyboard.press('0');
+
+  const box = (await page.locator('.waterfall').boundingBox())!;
+  await page.keyboard.down('Shift');
+  await page.mouse.move(box.x + box.width / 2, box.y + 400);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + 400);
+  await page.mouse.move(box.x + box.width * 0.75, box.y + 400);
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: 'test-results/zoom.png' });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  v = await at();
+  expect(v.span).toBeCloseTo(93750 / 4, -2);
+  expect(v.mid).toBeCloseTo(93750 / 8, -2);
+  expect(v.dial).toBe(before.dial);
+});
+
 test('demodulates AM, SAM and FM to the right tone', async ({ page }) => {
   await demo(page);
   for (const [mode, at, tone] of [
@@ -357,8 +397,8 @@ test('the top row shows name and version without wrapping', async ({ page }) => 
   expect(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 });
 
-test('the retro theme uses its own font and fits like the others', async ({ page }) => {
-  await page.getByRole('combobox', { name: 'Theme' }).selectOption('Retro terminal');
+for (const name of ['Retro terminal', 'Retro color', 'Retro black']) test(`${name} uses the retro font and fits like the others`, async ({ page }) => {
+  await page.getByRole('combobox', { name: 'Theme' }).selectOption(name);
   await demo(page);
   await page.evaluate((hz) => {
     phasent.setMode('cw');
@@ -368,10 +408,18 @@ test('the retro theme uses its own font and fits like the others', async ({ page
   }, CENTRE + SIGNALS.cw);
   expect(await page.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replaceAll('"', '')))).toEqual(['Phasent Retro']);
   await page.waitForTimeout(6000);
-  await page.screenshot({ path: 'test-results/retro.png' });
+  await page.screenshot({ path: `test-results/${name}.png` });
   for (const sel of ['.left', '.right']) expect(await page.locator(sel).evaluate((el) => el.scrollHeight - el.clientHeight), sel).toBe(0);
   expect((await page.locator('.bar').boundingBox())!.height).toBeLessThan(50);
   expect(await page.locator('.title').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  // The arrow of a drop-down takes about 20 px.
+  const clipped = await page.evaluate(() => [...document.querySelectorAll('select')].filter((s) => {
+    const c = document.createElement('canvas').getContext('2d')!;
+    const style = getComputedStyle(s);
+    c.font = `${style.fontSize} ${style.fontFamily}`;
+    return c.measureText(s.selectedOptions[0].text).width + parseFloat(style.paddingLeft) * 2 + 20 > s.clientWidth;
+  }).map((s) => s.selectedOptions[0].text));
+  expect(clipped).toEqual([]);
 
   await page.getByRole('button', { name: 'Customise' }).click();
   await page.getByRole('combobox', { name: 'Font' }).selectOption('Normal');

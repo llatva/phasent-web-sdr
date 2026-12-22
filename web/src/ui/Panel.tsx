@@ -64,7 +64,7 @@ export function ReceiverPanel(props: { app: App }) {
           onInput={(v) => set('reductionDb', v)} />
         <Select label="Noise blanker" value={s.blanker} onChange={(v: BlankerLevel) => set('blanker', v)}
           options={[['off', 'Off'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]} />
-        <Check label={`Automatic notch${s.mode === 'cw' ? ' (not used in CW)' : s.mode === 'nfm' ? ' (not used in FM)' : ''}`} checked={s.notch}
+        <Check label={`Automatic notch${s.mode === 'cw' ? ' (not in CW)' : s.mode === 'nfm' ? ' (not in FM)' : ''}`} checked={s.notch}
           onChange={(v) => set('notch', v)} />
       </Section>
 

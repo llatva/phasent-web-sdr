@@ -1,5 +1,5 @@
 import { createSignal, For, onCleanup, Show } from 'solid-js';
-import type { App } from '../app';
+import { MIN_SPAN, type App } from '../app';
 import { MODES, Stat } from '../shared/types';
 import { CwText } from './CwText';
 import { Dial } from './Dial';
@@ -19,12 +19,12 @@ export function Shell(props: { app: App }) {
     const t = e.target as HTMLElement;
     if (e.ctrlKey || e.metaKey || e.altKey || t.closest('input, select, textarea')) return;
     const { step, dialHz } = app.settings;
-    const { mid, span } = app.view();
     const actions: Record<string, () => void> = {
       ArrowRight: () => app.tune(dialHz + step * (e.shiftKey ? 10 : 1)),
       ArrowLeft: () => app.tune(dialHz - step * (e.shiftKey ? 10 : 1)),
-      '+': () => app.setView(dialHz - app.centre(), span / 1.5),
-      '-': () => app.setView(mid, span * 1.5),
+      '+': () => app.zoom(1.5),
+      '-': () => app.zoom(1 / 1.5),
+      '0': () => app.setView(0, app.rate()),
       b: () => app.addBookmark(''),
       m: () => app.setMuted(!app.muted()),
       r: () => app.setSettings('leftOpen', (v) => !v),
@@ -66,7 +66,7 @@ export function Shell(props: { app: App }) {
             onInput={(e) => app.setSettings('volume', e.currentTarget.valueAsNumber)} />
         </div>
         <div class="title" title={`Phasent web SDR (by OH3HZB) v${__VERSION__}`}>
-          Phasent web SDR (OH3HZB) <small>v{__VERSION__}</small>
+          Phasent web SDR (by OH3HZB) <small>v{__VERSION__}</small>
         </div>
         <Show when={app.recording()}>
           {(r) => (
@@ -96,6 +96,9 @@ export function Shell(props: { app: App }) {
           <Start app={app} />
         </Show>
         <div class="bottom">
+          <Show when={app.running()}>
+            <Zoom app={app} />
+          </Show>
           <Notices app={app} />
           <Show when={app.running() && app.settings.mode === 'cw' && app.settings.cwDecode}>
             <CwText app={app} />
@@ -108,6 +111,18 @@ export function Shell(props: { app: App }) {
         <ViewPanel app={app} />
       </Show>
       <StatusBar app={app} />
+    </div>
+  );
+}
+
+function Zoom(props: { app: App }) {
+  const app = props.app;
+  const full = () => app.view().span >= app.rate();
+  return (
+    <div class="zoom" role="group" aria-label="Zoom">
+      <button aria-label="Zoom out" title="Zoom out (key -)" disabled={full()} onClick={() => app.zoom(1 / 2)}>−</button>
+      <button aria-label="Zoom in" title="Zoom in (key +). Shift + drag zooms to a range." disabled={app.view().span <= MIN_SPAN} onClick={() => app.zoom(2)}>+</button>
+      <button title="Show the whole band (key 0)" disabled={full()} onClick={() => app.setView(0, app.rate())}>Full</button>
     </div>
   );
 }

@@ -14,10 +14,10 @@
     "test:browser": "playwright test"
   },
   "dependencies": {
-    "@fontsource/vt323": "^5.3.1",
     "solid-js": "^1.9.21"
   },
   "devDependencies": {
+    "@fontsource/vt323": "^5.3.1",
     "@playwright/test": "^1.66.1",
     "@types/audioworklet": "^0.0.103",
     "@types/node": "^26.6.12",

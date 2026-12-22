@@ -35,7 +35,8 @@ On Linux, your user needs access to the serial port (usually the `dialout` group
 |---|---|
 | Tune | Click the waterfall, Shift + scroll, or arrow keys (Shift for 10 steps) |
 | Set the frequency | Scroll or click a digit; double-click or type to enter kHz |
-| Zoom and pan | Scroll; drag |
+| Zoom | Scroll, the − and + buttons on the waterfall, or keys `+` and `-`; Shift + drag zooms to a range, **Full** or `0` shows everything |
+| Pan | Drag |
 | Change the filter | Drag the passband edges in the spectrum |
 | Mode, mute | `1`–`6`, `M` |
 | Show or hide the panels | `R` receiver (left), `V` view (right), `P` both |
@@ -74,4 +75,4 @@ This program is free software: you can redistribute it and/or modify it under th
 
 This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
 
-The Retro terminal theme uses the font VT323, under the [SIL Open Font License](web/public/VT323-LICENSE.txt).
+The retro themes use a widened version of the font VT323, made with [scripts/widen-retro-font.py](scripts/widen-retro-font.py), under the [SIL Open Font License](web/public/VT323-LICENSE.txt).

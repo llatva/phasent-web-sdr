@@ -1,5 +1,5 @@
 import { createEffect, createSignal, onCleanup, onMount } from 'solid-js';
-import type { App } from '../app';
+import { MIN_SPAN, type App } from '../app';
 import { bandsIn } from '../settings/bands';
 import { waterfallMarks } from '../settings/themes';
 import { DEFAULTS, type Bookmark } from '../settings/settings';
@@ -27,6 +27,8 @@ export function Waterfall(props: { app: App }) {
   const [size, setSize] = createSignal({ w: 1, h: 1, dpr: 1 });
   const [hover, setHover] = createSignal<number>();
   const [onBorder, setOnBorder] = createSignal(false);
+  /** Range being chosen with Shift + drag, in pixels. */
+  const [range, setRange] = createSignal<[number, number]>();
   const [cursor, setCursor] = createSignal('crosshair');
 
   const hzPerPx = () => app.view().span / size().w;
@@ -152,6 +154,16 @@ export function Waterfall(props: { app: App }) {
       c.fillRect(0, Math.max(0, top - 1), w, 3);
     }
 
+    const chosen = range();
+    if (chosen) {
+      const [x0, x1] = [Math.min(...chosen), Math.max(...chosen)];
+      c.fillStyle = marks.plain;
+      c.globalAlpha = 0.2;
+      c.fillRect(x0, 0, x1 - x0, h);
+      c.globalAlpha = 1;
+      for (const x of [x0, x1]) c.fillRect(Math.round(x), 0, 1, h);
+    }
+
     const hx = hover();
     if (hx !== undefined) {
       c.globalAlpha = 0.5;
@@ -216,7 +228,7 @@ export function Waterfall(props: { app: App }) {
     if (app.theme().font === 'retro') void document.fonts.load(FONTS.retro.axis).then(draw, () => {});
   });
 
-  type Drag = { kind: 'lo' | 'hi' | 'pan' | 'border'; x: number; y: number; mid: number; trace: number; moved: boolean };
+  type Drag = { kind: 'lo' | 'hi' | 'pan' | 'border' | 'range'; x: number; y: number; mid: number; trace: number; moved: boolean };
   let drag: Drag | undefined;
 
   function edgeAt(x: number): 'lo' | 'hi' | undefined {
@@ -238,7 +250,7 @@ export function Waterfall(props: { app: App }) {
     if (e.button !== 0 || !app.running()) return;
     overlay.setPointerCapture(e.pointerId);
     const x = localX(e);
-    const kind = isBorder(e) ? 'border' : ((labelAt(e) ? undefined : edgeAt(x)) ?? 'pan');
+    const kind = isBorder(e) ? 'border' : e.shiftKey ? 'range' : ((labelAt(e) ? undefined : edgeAt(x)) ?? 'pan');
     drag = { kind, x, y: e.clientY, mid: app.view().mid, trace: app.traceHeight(), moved: false };
   }
 
@@ -258,7 +270,9 @@ export function Waterfall(props: { app: App }) {
     if (Math.abs(x - drag.x) > 3) drag.moved = true;
     if (!drag.moved) return;
     setHover(undefined);
-    if (drag.kind === 'pan') {
+    if (drag.kind === 'range') {
+      setRange([drag.x, Math.max(0, Math.min(size().w, x))]);
+    } else if (drag.kind === 'pan') {
       setCursor('grabbing');
       app.setView(drag.mid - (x - drag.x) * hzPerPx(), app.view().span);
     } else {
@@ -269,6 +283,11 @@ export function Waterfall(props: { app: App }) {
   }
 
   function up(e: PointerEvent): void {
+    const chosen = range();
+    setRange(undefined);
+    // A few pixels are a slip of the hand, not a range.
+    if (chosen && Math.abs(chosen[1] - chosen[0]) >= 8)
+      app.setView((hzAt(chosen[0]) + hzAt(chosen[1])) / 2 - app.centre(), Math.abs(chosen[1] - chosen[0]) * hzPerPx());
     if (drag && drag.kind !== 'border' && !drag.moved) {
       const { step } = app.settings;
       const b = labelAt(e);
@@ -290,7 +309,7 @@ export function Waterfall(props: { app: App }) {
     // Zoom around the pointer.
     const { mid, span } = app.view();
     const rel = localX(e) / size().w - 0.5;
-    const next = Math.min(app.rate(), Math.max(500, span * Math.exp(Math.max(-1, Math.min(1, delta / 300)))));
+    const next = Math.min(app.rate(), Math.max(MIN_SPAN, span * Math.exp(Math.max(-1, Math.min(1, delta / 300)))));
     app.setView(mid + rel * (span - next), next);
   }
 
@@ -300,12 +319,15 @@ export function Waterfall(props: { app: App }) {
       <canvas
         ref={overlay}
         style={{ cursor: cursor() }}
-        aria-label="Spectrum and waterfall. Click to tune, drag to pan, scroll to zoom."
+        aria-label="Spectrum and waterfall. Click to tune, drag to pan, scroll or Shift + drag to zoom."
         role="img"
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
-        onPointerCancel={() => (drag = undefined)}
+        onPointerCancel={() => {
+          drag = undefined;
+          setRange(undefined);
+        }}
         onPointerLeave={() => {
           setHover(undefined);
           if (!drag) setOnBorder(false);

@@ -24,6 +24,8 @@ export interface Recording {
   lost: number;
 }
 
+/** Closest zoom, in Hz across the display. */
+export const MIN_SPAN = 500;
 /** Characters of decoded Morse kept. */
 const CW_KEEP = 20_000;
 
@@ -122,9 +124,18 @@ function createApp() {
 
   function setView(mid: number, span: number): void {
     const full = rate();
-    span = Math.min(full, Math.max(500, span));
+    span = Math.min(full, Math.max(MIN_SPAN, span));
     const room = (full - span) / 2;
     setViewSignal({ mid: Math.max(-room, Math.min(room, mid)), span });
+  }
+
+  /** Zooms in by `factor`, or out below 1. The dial stays in place if it is in view. */
+  function zoom(factor: number): void {
+    const { mid, span } = view();
+    const next = Math.min(rate(), Math.max(MIN_SPAN, span / factor));
+    const dial = settings.dialHz - centre();
+    const anchor = Math.abs(dial - mid) <= span / 2 ? dial : mid;
+    setView(anchor + (mid - anchor) * (next / span), next);
   }
 
   /** Dial range that keeps the passband inside the usable band. */
@@ -395,7 +406,7 @@ function createApp() {
   addEventListener('beforeunload', (e) => recording() && e.preventDefault());
 
   return {
-    settings, setSettings, running, busy, message, setMessage, radioOn, radioHeard, cwText, cwWpm, clearCwText: () => setCwText(''), muted, setMuted, centre, view, setView, engine,
+    settings, setSettings, running, busy, message, setMessage, radioOn, radioHeard, cwText, cwWpm, clearCwText: () => setCwText(''), muted, setMuted, centre, view, setView, zoom, engine,
     recording, recorded, folder, chooseFolder, record, stopRecording: () => engine.stopRecording(),
     addBookmark, recall, removeBookmark, renameBookmark, theme, addTheme, editTheme, removeTheme, scaleHeight, setPlotHeight, maxTrace, traceHeight,
     rate, filter, tune, retune, setMode, setFilter, setGain, setSwap, replaceSettings, demo, openFile, connect, connectBulk, stop,

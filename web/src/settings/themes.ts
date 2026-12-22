@@ -80,6 +80,23 @@ export const THEMES = {
     trace: '#33ff66',
     gradient: ['#010802', '#04260e', '#0a5a24', '#18a843', '#4dff80', '#e6ffec'],
   },
+  retroColor: {
+    name: 'Retro color',
+    scheme: 'dark',
+    font: 'retro',
+    ui: { bg: '#0a0806', surface: '#16110c', raised: '#261e15', line: '#5f4c37', text: '#f5e6c8', dim: '#c4ad88', accent: '#ffb347', onAccent: '#1d1000', warn: '#ff8266' },
+    trace: '#7fd6c2',
+    // The classic colours as an old, slightly yellowed screen shows them.
+    gradient: ['#0a0810', '#14104f', '#1c3ca8', '#2a98b8', '#e8d86a', '#f08a28', '#cc2a1a', '#fff0d0'],
+  },
+  retroBlack: {
+    name: 'Retro black',
+    scheme: 'dark',
+    font: 'retro',
+    ui: { ...highContrast, accent: '#ffffff', warn: '#ffffff' },
+    trace: '#ffffff',
+    gradient: ['#000000', '#1c1c1c', '#5a5a5a', '#b4b4b4', '#ffffff'],
+  },
 } as const satisfies Record<string, Theme>;
 
 /** A predefined name, or a key of `customThemes`. */

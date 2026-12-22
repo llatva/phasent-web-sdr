@@ -1,7 +1,7 @@
-/* VT323 is small for its size; the adjustment keeps the layout as it is with
+/* VT323, widened by scripts/widen-retro-font.py. It is small for its size; the adjustment keeps the layout as it is with
    the normal fonts. It has one weight, and smeared artificial bold looks bad. */
 @font-face {
-  font-family: 'Phasent Retro'; src: url('@fontsource/vt323/files/vt323-latin-400-normal.woff2') format('woff2');
+  font-family: 'Phasent Retro'; src: url('./fonts/retro-wide.woff2') format('woff2');
   font-weight: 100 900; font-display: swap; size-adjust: 125%;
 }
 :root {
@@ -89,9 +89,16 @@ main { grid-area: main; position: relative; min-width: 0; min-height: 0; }
 .light[data-state='ok'] i { background: var(--accent); border-color: var(--accent); }
 .light[data-state='warn'] i { background: var(--warn); border-color: var(--warn); border-radius: 0; }
 .status [data-state='warn'] span { color: var(--warn); }
+/* Also visible in a theme without colours. */
+.status [data-state='warn'] span:last-child { text-decoration: underline; text-underline-offset: 2px; }
 
 .bottom { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; pointer-events: none; }
 .notices { margin: 0 12px 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.zoom { align-self: flex-end; display: flex; margin: 0 12px 10px; pointer-events: auto; }
+.zoom button { min-width: 34px; margin-left: -1px; border-radius: 0; font-weight: 600; }
+.zoom button:first-child { border-radius: 4px 0 0 4px; }
+.zoom button:last-child { border-radius: 0 4px 4px 0; }
+.zoom button:disabled { opacity: 1; color: var(--dim); }
 .cw {
   display: flex; align-items: flex-end; gap: 12px; padding: 6px 12px; pointer-events: auto;
   background: color-mix(in srgb, var(--surface) 82%, transparent); border-top: 1px solid var(--line);
@@ -176,3 +183,13 @@ input[type='color'] { width: 28px; min-height: 24px; height: 24px; padding: 2px 
 .stops input { width: 24px; }
 .stops .icon { padding: 0 5px; min-height: 24px; }
 .stops legend { padding: 0 0 6px; }
+
+/* The retro font is wider: make room where the text would not fit. */
+:root[data-font='retro'] {
+  .dial, .dial-input { font-size: 26px; }
+  .modes button { padding-inline: 7px; min-width: 40px; }
+  .bar { column-gap: 11px; }
+  .smeter { width: 165px; }
+  .volume input { width: 70px; }
+  select { padding-inline: 4px; }
+}

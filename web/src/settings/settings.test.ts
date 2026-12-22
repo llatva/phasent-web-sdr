@@ -78,7 +78,7 @@ describe('themes', () => {
   });
 
   it('light and high contrast themes are well above the minimum', () => {
-    for (const { ui } of [THEMES.light, THEMES.contrast, THEMES.contrastOrange, THEMES.contrastGreen])
+    for (const { ui } of [THEMES.light, THEMES.contrast, THEMES.contrastOrange, THEMES.contrastGreen, THEMES.retroBlack])
       for (const [a, b] of [[ui.text, ui.surface], [ui.dim, ui.surface], [ui.text, ui.raised], [ui.onAccent, ui.accent], [ui.accent, ui.surface]])
         expect(contrast(a, b)).toBeGreaterThanOrEqual(6.5);
   });

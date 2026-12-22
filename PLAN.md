@@ -11,7 +11,7 @@ A browser-based SDR receiver for the PhasentRX. It reads I/Q over USB, shows a l
 | W3 Radio connection | USB audio and serial control work. Bulk USB is written against [docs/iq-protocol.md](docs/iq-protocol.md) but has no firmware to test with |
 | W4 SSB, CW, AM, filters, AGC, audio | Done, except the one-hour on-air test |
 | W5 | Done: synchronous AM, narrow FM, EQ, noise blanker, noise reduction, automatic notch |
-| W6 | Done: settings files, nine themes with editor, bookmarks, band markers, I/Q and audio recording |
+| W6 | Done: settings files, eleven themes with editor, bookmarks, band markers, I/Q and audio recording |
 | W7, W8 | Not started |
 | F1–F3 (firmware) | Not started. F1 blocks useful reception: half of the samples are missing |
 
@@ -151,7 +151,7 @@ Broadcast FM is out of scope: its roughly 200 kHz channel is wider than the rece
 - The texture stores signal level, not colour. Changing theme, contrast or range recolours the whole history instantly.
 - Each row stores its centre frequency, so old signals stay at the right frequency after retuning.
 - When zoomed out, each pixel shows the strongest bin it covers, so narrow signals do not vanish.
-- Controls: click to tune, drag to pan, wheel to zoom, drag filter edges, automatic or manual level range.
+- Controls: click to tune, drag to pan, wheel, buttons, keys or Shift + drag to zoom, drag filter edges, automatic or manual level range.
 - The spectrum trace above has averaging and peak hold. Bookmarks and band edges are drawn as overlays.
 - Handle a lost WebGL context by rebuilding the textures and continuing.
 
@@ -166,7 +166,7 @@ Layout: the waterfall fills the window. A slim top bar has frequency, mode and S
 
 **Themes**
 - A theme sets both the UI colours and the waterfall gradient.
-- Predefined: Phasent Dark, Light, Classic Blue, Viridis, Night Red, and three high contrast themes: Contrast Yellow, Orange and Green, and Retro Terminal, which also changes the font. Light uses the classic waterfall colours.
+- Predefined: Phasent Dark, Light, Classic Blue, Viridis, Night Red, and three high contrast themes: Contrast Yellow, Orange and Green, and Retro Terminal, Retro Color (classic waterfall colours, slightly yellowed) and Retro Black (black and white), which also change the font. Light uses the classic waterfall colours.
 - Users can copy a theme, edit it and share it as JSON.
 
 **Recordings**
