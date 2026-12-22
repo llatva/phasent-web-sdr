@@ -7,9 +7,12 @@
 
 use crate::{
     agc::Agc,
+    blanker::Blanker,
+    denoise::Denoiser,
     eq::Eq,
     fir::{ChannelFilter, Decimator},
     frontend::FrontEnd,
+    notch::Notch,
     osc::Osc,
     resample::Resampler,
 };
@@ -98,6 +101,8 @@ struct Channel {
     filter: ChannelFilter,
     back: Osc,
     pll: Pll,
+    notch: Notch,
+    denoise: Denoiser,
     agc: Agc,
     eq: Eq,
     resampler: Resampler,
@@ -110,6 +115,9 @@ pub struct Receiver {
     rate: f64,
     out_rate: f64,
     front: FrontEnd,
+    blanker: Blanker,
+    notch_on: bool,
+    reduction: f64,
     osc: Osc,
     ch: Channel,
     mode: Mode,
@@ -141,6 +149,8 @@ impl Channel {
             filter: ChannelFilter::new(),
             back: Osc::new(),
             pll: Pll::new(low),
+            notch: Notch::new(low),
+            denoise: Denoiser::new(low),
             agc: Agc::new(low),
             eq: Eq::new(),
             resampler: Resampler::new(low, out_rate),
@@ -158,6 +168,9 @@ impl Receiver {
             rate,
             out_rate,
             front: FrontEnd::new(rate),
+            blanker: Blanker::new(rate),
+            notch_on: false,
+            reduction: 0.0,
             osc: Osc::new(),
             ch: Channel::new(rate, out_rate, mode),
             mode,
@@ -191,6 +204,13 @@ impl Receiver {
             self.ch.eq.set(b, *g, self.ch.rate);
         }
         self.ch.resampler.set_trim(self.trim);
+        self.apply_noise();
+    }
+
+    fn apply_noise(&mut self) {
+        // In CW the wanted signal is itself a steady tone, and FM has no whistles.
+        self.ch.notch.set(self.notch_on && !matches!(self.mode, Mode::Cw | Mode::Nfm));
+        self.ch.denoise.set(self.reduction);
     }
 
     fn apply_filter(&mut self) {
@@ -225,7 +245,16 @@ impl Receiver {
                 self.apply_filter();
             }
             self.apply_osc();
+            self.apply_noise();
         }
+    }
+
+    /// `blank`: noise blanker threshold as a multiple of the average, 0 = off.
+    /// `reduction`: noise reduction in dB, 0 = off.
+    pub fn set_noise(&mut self, blank: f64, reduction: f64, notch: bool) {
+        self.blanker.set(blank);
+        (self.reduction, self.notch_on) = (reduction, notch);
+        self.apply_noise();
     }
 
     pub fn set_agc(&mut self, release_ms: f64, manual_db: f64) {
@@ -283,6 +312,7 @@ impl Receiver {
         let ch = &mut self.ch;
         for s in iq.chunks_exact(2) {
             let (i, q) = self.front.process(s[0], s[1]);
+            let (i, q) = self.blanker.process(i, q);
             let (i, q) = self.osc.mix(i, q);
             let Some((i, q)) = ch.decim.push(i, q) else { continue };
             let (i, q) = ch.filter.process(i, q);
@@ -307,20 +337,26 @@ impl Receiver {
 
             let (i, q) = ch.back.mix(i, q);
             let mag = p.sqrt();
-            let x = match self.mode {
-                Mode::Usb | Mode::Lsb | Mode::Cw => ch.agc.process(i, mag),
+            let (x, level) = match self.mode {
+                Mode::Usb | Mode::Lsb | Mode::Cw => {
+                    // Notched first, so that a whistle cannot hold the AGC down.
+                    let (i, q) = ch.notch.process(i, q);
+                    (i, (i * i + q * q).sqrt())
+                }
                 Mode::Am | Mode::Sam => {
                     let d = if self.mode == Mode::Am { mag } else { ch.pll.process(i, q, mag) };
                     ch.carrier += carrier_a * (d - ch.carrier);
-                    ch.agc.process(d - ch.carrier, mag)
+                    (ch.notch.process(d - ch.carrier, 0.0).0, mag)
                 }
                 Mode::Nfm => {
                     let (pi, pq) = std::mem::replace(&mut ch.prev, (i, q));
                     let d = (q * pi - i * pq).atan2(i * pi + q * pq) * fm_scale;
                     ch.deemph += deemph_a * (d - ch.deemph);
-                    ch.deemph
+                    (ch.deemph, 0.0)
                 }
             };
+            let (x, level) = ch.denoise.process(x, level);
+            let x = if self.mode == Mode::Nfm { x } else { ch.agc.process(x, level) };
             let step = 1.0 / (0.005 * rate);
             self.gate = (self.gate + if self.open { step } else { -step }).clamp(0.0, 1.0);
             self.vol_now += fast * (self.volume - self.vol_now);
@@ -483,6 +519,91 @@ mod tests {
         };
         let (off, on) = (image(false), image(true));
         assert!(off > -50.0 && on < off - 35.0, "{off} {on}");
+    }
+
+    /// Repeatable white noise, uniform in -1..1.
+    fn noise(t: f64, seed: u64) -> f64 {
+        let mut x = ((t * 93750.0).round() as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (seed << 32);
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (x ^ (x >> 31)) as f64 / u64::MAX as f64 * 2.0 - 1.0
+    }
+
+    fn rms(x: &[f32]) -> f64 {
+        (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len() as f64).sqrt()
+    }
+
+    /// Fixed-gain USB receiver at 10 kHz, so that levels can be compared.
+    fn usb(blank: f64, reduction: f64, notch: bool) -> Receiver {
+        let mut rx = Receiver::new(FS, OUT);
+        rx.set_offset(10000.0);
+        rx.set_agc(0.0, 0.0);
+        rx.set_volume(1.0);
+        rx.set_noise(blank, reduction, notch);
+        rx
+    }
+
+    #[test]
+    fn noise_reduction_keeps_the_signal() {
+        let hiss = |t: f64| (0.02 * noise(t, 1), 0.02 * noise(t, 2));
+        let plain = db(rms(&run(&mut usb(0.0, 0.0, false), FS, 4.0, hiss)));
+        let quiet = db(rms(&run(&mut usb(0.0, 15.0, false), FS, 4.0, hiss)));
+        assert!(quiet < plain - 12.0 && quiet > plain - 15.5, "{plain} {quiet}");
+
+        // A tone keyed like slow speech, 12 dB above the noise in the filter.
+        let level = db(4.0 * rms(&run(&mut usb(0.0, 0.0, false), FS, 1.0, hiss)));
+        let a = 10f64.powf(level / 20.0);
+        let keyed = |t: f64| {
+            let (i, q) = hiss(t);
+            let (s, c) = cis(11200.0, t, if (t * 2.5).fract() < 0.5 { a } else { 0.0 });
+            (i + s, q + c)
+        };
+        let before = db(amp(&run(&mut usb(0.0, 0.0, false), FS, 4.0, keyed), 1200.0));
+        let after = db(amp(&run(&mut usb(0.0, 15.0, false), FS, 4.0, keyed), 1200.0));
+        assert!((after - before).abs() < 1.0, "{before} {after}");
+    }
+
+    #[test]
+    fn notch_removes_a_whistle_only() {
+        let s = |tone: f64| move |t: f64| {
+            let (i, q) = cis(11300.0, t, tone);
+            (i + 0.02 * noise(t, 1), q + 0.02 * noise(t, 2))
+        };
+        let with = run(&mut usb(0.0, 0.0, true), FS, 4.0, s(0.1));
+        let tone = db(amp(&with, 1300.0));
+        assert!(tone < -20.0 - 30.0, "{tone}");
+        let clean = run(&mut usb(0.0, 0.0, false), FS, 4.0, s(0.0));
+        assert!((db(rms(&with)) - db(rms(&clean))).abs() < 1.0, "{} {}", rms(&with), rms(&clean));
+
+        // CW must stay audible with the notch switched on.
+        let mut rx = usb(0.0, 0.0, true);
+        rx.set_mode(Mode::Cw, -250.0, 250.0, 700.0);
+        let cw = run(&mut rx, FS, 3.0, |t| cis(10000.0, t, 0.1));
+        assert!((db(amp(&cw, 700.0)) + 20.0).abs() < 0.3);
+    }
+
+    #[test]
+    fn blanker_removes_clicks_but_not_signals() {
+        let s = |click: f64| move |t: f64| {
+            let (i, q) = cis(11000.0, t, 0.01);
+            // Three samples long, 100 times a second.
+            let k = (t * FS).round() as u64 % 937;
+            let c = if k < 3 { click } else { 0.0 };
+            (i + 0.001 * noise(t, 1) + c, q + 0.001 * noise(t, 2) - c)
+        };
+        // Everything in the audio that is not the tone.
+        let residue = |x: &[f32]| (rms(x).powi(2) - amp(x, 1000.0).powi(2) / 2.0).max(1e-12).sqrt();
+        let clean = residue(&run(&mut usb(0.0, 0.0, false), FS, 2.0, s(0.0)));
+        let off = residue(&run(&mut usb(0.0, 0.0, false), FS, 2.0, s(0.5)));
+        let x = run(&mut usb(5.0, 0.0, false), FS, 2.0, s(0.5));
+        let on = residue(&x);
+        assert!(db(on) < db(off) - 20.0, "clean {} off {} on {}", db(clean), db(off), db(on));
+        assert!((db(amp(&x, 1000.0)) + 40.0).abs() < 0.5);
+
+        // A strong signal that starts suddenly is not an impulse.
+        let burst = |t: f64| if t > 1.0 { cis(11000.0, t, 0.3) } else { (0.001 * noise(t, 1), 0.001 * noise(t, 2)) };
+        let b = run(&mut usb(5.0, 0.0, false), FS, 3.0, burst);
+        assert!((db(amp(&b, 1000.0)) - db(0.3)).abs() < 0.2);
     }
 
     #[test]

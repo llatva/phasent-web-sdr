@@ -1,3 +1,7 @@
+import type { Mode } from '../shared/types';
+
+export const MODE_NAMES: Record<Mode, string> = { usb: 'USB', lsb: 'LSB', cw: 'CW', am: 'AM', sam: 'SAM', nfm: 'FM' };
+
 /** 14074000 -> "14.074.000". */
 export function formatHz(hz: number): string {
   return String(Math.round(hz)).padStart(4, '0').replace(/\B(?=(\d{3})+$)/g, '.');
@@ -24,4 +28,14 @@ export function tickStep(hzPerPx: number, minPx: number): number {
   const raw = hzPerPx * minPx;
   const p = 10 ** Math.floor(Math.log10(raw));
   return [1, 2, 5, 10].map((m) => m * p).find((s) => s >= raw)!;
+}
+
+export function formatTime(seconds: number): string {
+  const t = Math.floor(seconds);
+  const two = (v: number) => String(v).padStart(2, '0');
+  return `${t >= 3600 ? `${Math.floor(t / 3600)}:` : ''}${two(Math.floor(t / 60) % 60)}:${two(t % 60)}`;
+}
+
+export function formatBytes(n: number): string {
+  return n < 1e6 ? `${Math.round(n / 1e3)} kB` : n < 1e9 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e9).toFixed(2)} GB`;
 }

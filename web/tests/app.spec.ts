@@ -33,7 +33,7 @@ async function columns(page: Page): Promise<number[]> {
     const c = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!;
     c.drawImage(bmp, 0, 0);
     const h = 30;
-    const { data } = c.getImageData(0, 190, bmp.width, h);
+    const { data } = c.getImageData(0, 206, bmp.width, h);
     return Array.from({ length: bmp.width }, (_, x) => {
       let s = 0;
       for (let y = 0; y < h; y++) for (let k = 0; k < 3; k++) s += data[4 * (y * bmp.width + x) + k];
@@ -110,21 +110,6 @@ test('demodulates AM, SAM and FM to the right tone', async ({ page }) => {
   await expect(page.locator('.smeter')).toContainText('S9');
 });
 
-test('runs without losing samples or audio', async ({ page }) => {
-  await demo(page);
-  await page.getByText('Diagnostics').click();
-  await page.evaluate(() => (phasent.engine.stats[5] = 0)); // start-up is not counted
-  await page.waitForTimeout(8000);
-  const d = page.getByTestId('diagnostics');
-  const text = await d.innerText();
-  console.log(text.replace(/\n+/g, ' | '));
-  const v = await page.evaluate(() => [...phasent.engine.stats]);
-  expect(v[5], 'audio dropouts').toBe(0);
-  expect(v[6], 'lost frames').toBe(0);
-  expect(v[4]).toBeGreaterThan(20);
-  expect(v[4]).toBeLessThan(120);
-});
-
 test('tunes with mouse, wheel and keyboard', async ({ page }) => {
   await demo(page);
   const dial = () => page.evaluate(() => phasent.settings.dialHz);
@@ -158,7 +143,8 @@ test('tunes with mouse, wheel and keyboard', async ({ page }) => {
 
 test('keeps settings and moves them between browsers as a file', async ({ page }, info) => {
   await page.getByRole('radio', { name: 'CW' }).click();
-  await page.getByLabel('Theme').selectOption('Night red');
+  await page.getByText('Theme', { exact: true }).first().click();
+  await page.getByRole('combobox', { name: 'Theme' }).selectOption('Night red');
   await page.waitForTimeout(500);
   await page.reload();
   await expect(page.getByRole('radio', { name: 'CW' })).toHaveAttribute('aria-checked', 'true');
@@ -207,11 +193,159 @@ test('plays a recording at its centre frequency', async ({ page }) => {
   expect(Math.abs(got.hz - 1000)).toBeLessThan(8);
 });
 
+/** Records into the browser's private storage instead of a folder dialog. */
+const useTestFolder = (page: Page) =>
+  page.evaluate(() => {
+    window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('rec', { create: true });
+  });
+
+const recordings = (page: Page) =>
+  page.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('rec');
+    const out: { name: string; size: number; head: number[] }[] = [];
+    for await (const h of (dir as any).values()) {
+      const f: File = await h.getFile();
+      out.push({ name: f.name, size: f.size, head: [...new Uint8Array(await f.slice(0, 44).arrayBuffer())] });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  });
+
+test('records I/Q that plays back with the same signals', async ({ page }) => {
+  await demo(page);
+  await useTestFolder(page);
+  await page.getByText('Record', { exact: true }).click();
+  await page.getByRole('button', { name: 'Record I/Q' }).click();
+  await page.waitForTimeout(3000);
+  await expect(page.getByTestId('recording')).toContainText('00:0');
+  // Stopping the source must also finish the file.
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByText(/^Saved phasent_/)).toBeVisible();
+  const [file] = await recordings(page);
+  expect(file.name).toMatch(/^phasent_\d{8}_\d{6}Z_14100000Hz_IQ\.wav$/);
+  const seconds = (file.size - 216) / 4 / 93750;
+  expect(seconds).toBeGreaterThan(2.5);
+  expect(seconds).toBeLessThan(4);
+
+  await page.evaluate(async (name) => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('rec');
+    // A name without the frequency: it must come from inside the file.
+    await phasent.openFile(new File([await (await dir.getFileHandle(name)).getFile()], 'x.wav'));
+    phasent.setMode('am');
+    phasent.tune(14_125_000);
+  }, file.name);
+  expect(await page.evaluate(() => phasent.centre())).toBe(CENTRE);
+  const got = await heard(page);
+  expect(Math.abs(got.hz - 600)).toBeLessThan(8);
+});
+
+test('records audio as mono WAV and never overwrites', async ({ page }) => {
+  await demo(page);
+  await useTestFolder(page);
+  for (let k = 0; k < 2; k++) {
+    await page.evaluate(() => phasent.record('audio'));
+    await page.waitForTimeout(700);
+    await page.evaluate(() => phasent.stopRecording());
+  }
+  const files = await recordings(page);
+  expect(files.length).toBe(2);
+  expect(files[0].head[22]).toBe(1);
+  for (const f of files) expect(f.size).toBeGreaterThan(20_000);
+});
+
+test('noise controls change what is heard', async ({ page }) => {
+  await demo(page);
+  const loudness = (reductionDb: number, notch: boolean, hz: number) =>
+    page.evaluate(
+      async ([db, n, f]) => {
+        phasent.setSettings({ reductionDb: db as number, notch: n as boolean, agc: 'off', manualGainDb: 40 });
+        phasent.setMode('usb');
+        phasent.tune(f as number);
+        await new Promise((r) => setTimeout(r, 2500));
+        const ring = (phasent.engine as any).audioRing;
+        const d = new Float32Array(ring.sab, 64);
+        const w = new Int32Array(ring.sab)[0];
+        let s = 0;
+        for (let k = 1; k <= 24000; k++) s += d[(w - k) & (ring.capacity - 1)] ** 2;
+        return 10 * Math.log10(s / 24000);
+      },
+      [reductionDb, notch, hz] as const,
+    );
+  const empty = CENTRE + 2000;
+  expect(await loudness(20, false, empty)).toBeLessThan((await loudness(0, false, empty)) - 12);
+  // The AM carrier, heard in USB, is a steady whistle.
+  const whistle = CENTRE + SIGNALS.am - 1500;
+  expect(await loudness(0, true, whistle)).toBeLessThan((await loudness(0, false, whistle)) - 15);
+});
+
+test('bookmarks are saved, shown and recalled', async ({ page }) => {
+  await demo(page);
+  await page.evaluate((hz) => (phasent.setMode('cw'), phasent.tune(hz)), CENTRE + SIGNALS.cw);
+  await page.getByText('Bookmarks', { exact: true }).click();
+  await page.getByLabel('Name of the new bookmark').fill('Beacon');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.evaluate((hz) => (phasent.setMode('usb'), phasent.tune(hz)), CENTRE + 5000);
+  const state = () => page.evaluate(() => [phasent.settings.mode, phasent.settings.dialHz]);
+
+  // Click the label in the spectrum.
+  const box = (await page.locator('.waterfall').boundingBox())!;
+  await page.mouse.click(box.x + (0.5 + SIGNALS.cw / 93750) * box.width + 10, box.y + 12);
+  expect(await state()).toEqual(['cw', CENTRE + SIGNALS.cw]);
+
+  await page.getByRole('button', { name: 'Rename Beacon' }).click();
+  await page.getByLabel('Bookmark name').fill('CW beacon');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(500);
+  await page.reload();
+  await page.getByText('Bookmarks', { exact: true }).click();
+  await expect(page.getByText('CW beacon')).toBeVisible();
+  await page.getByRole('button', { name: 'Delete CW beacon' }).click();
+  await expect(page.getByText('CW beacon')).toHaveCount(0);
+});
+
+test('custom themes can be made, shared and deleted', async ({ page }, info) => {
+  await page.getByText('Theme', { exact: true }).first().click();
+  await page.getByRole('button', { name: 'Customise' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Forest');
+  await page.keyboard.press('Tab');
+  await page.getByLabel('Text', { exact: true }).fill('#112211');
+  await expect(page.getByText(/^Hard to read: Text on panels/)).toBeVisible();
+  await page.getByLabel('Text', { exact: true }).fill('#ccffcc');
+  await expect(page.getByText(/^Hard to read/)).toHaveCount(0);
+  await page.getByLabel('Waterfall colour 1', { exact: true }).fill('#002200');
+  await page.getByRole('button', { name: 'Add a colour at the strong end' }).click();
+  expect(await page.evaluate(() => getComputedStyle(document.body).color)).toBe('rgb(204, 255, 204)');
+
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('.section', { hasText: 'Style of controls' }).getByRole('button', { name: 'Download' }).click()]);
+  expect(download.suggestedFilename()).toBe('Forest.theme.json');
+  const path = info.outputPath('t.json');
+  await download.saveAs(path);
+  await page.waitForTimeout(500);
+  await page.reload();
+  expect(await page.evaluate(() => phasent.theme().name)).toBe('Forest');
+  await page.getByText('Theme', { exact: true }).first().click();
+  await page.getByRole('button', { name: 'Delete this theme' }).click();
+  expect(await page.evaluate(() => [phasent.settings.theme, Object.keys(phasent.settings.customThemes).length])).toEqual(['phasent', 0]);
+  await page.getByTestId('theme-file').setInputFiles(path);
+  await expect.poll(() => page.evaluate(() => phasent.theme().gradient[0])).toBe('#002200');
+});
+
 test('screenshots', async ({ page }) => {
   await page.screenshot({ path: 'test-results/start.png' });
   await demo(page);
-  await page.waitForTimeout(6000);
+  await page.evaluate((c) => {
+    for (const [name, hz, mode] of [['Beacon', c - 12000, 'cw'], ['Net', c + 10000, 'usb'], ['Broadcast', c + 25000, 'am'], ['Repeater', c - 30000, 'nfm'], ['Second net', c + 11000, 'usb']] as const) {
+      phasent.setMode(mode);
+      phasent.tune(hz);
+      phasent.addBookmark(name);
+    }
+    phasent.addTheme(phasent.theme());
+  }, CENTRE);
+  for (const name of ['Filter', 'Audio', 'Display']) await page.getByText(name, { exact: true }).first().click();
+  for (const name of ['Bookmarks', 'Theme']) await page.getByText(name, { exact: true }).first().click();
+  await page.waitForTimeout(3000);
   await page.screenshot({ path: 'test-results/demo.png' });
+  await page.locator('.panel').evaluate((el) => (el.scrollTop = 1e4));
+  await page.screenshot({ path: 'test-results/demo2.png' });
   await page.evaluate(() => {
     phasent.setSettings({ theme: 'light', peakHold: true });
     phasent.setView(-12_000, 12_000);

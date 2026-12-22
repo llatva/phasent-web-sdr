@@ -1,12 +1,10 @@
 import { createSignal, For, onCleanup, Show } from 'solid-js';
 import type { App } from '../app';
-import { MODES, Stat, type Mode } from '../shared/types';
+import { MODES, Stat } from '../shared/types';
 import { Dial } from './Dial';
-import { sUnits } from './format';
+import { formatTime, MODE_NAMES, sUnits } from './format';
 import { Panel } from './Panel';
 import { Waterfall } from './Waterfall';
-
-const MODE_NAMES: Record<Mode, string> = { usb: 'USB', lsb: 'LSB', cw: 'CW', am: 'AM', sam: 'SAM', nfm: 'FM' };
 
 export function Shell(props: { app: App }) {
   const app = props.app;
@@ -21,6 +19,7 @@ export function Shell(props: { app: App }) {
       ArrowLeft: () => app.tune(dialHz - step * (e.shiftKey ? 10 : 1)),
       '+': () => app.setView(dialHz - app.centre(), span / 1.5),
       '-': () => app.setView(mid, span * 1.5),
+      b: () => app.addBookmark(''),
       m: () => app.setMuted(!app.muted()),
       p: () => app.setSettings('panelOpen', (v) => !v),
     };
@@ -52,6 +51,13 @@ export function Shell(props: { app: App }) {
           <input type="range" aria-label="Volume" min={0} max={1} step={0.01} value={app.settings.volume}
             onInput={(e) => app.setSettings('volume', e.currentTarget.valueAsNumber)} />
         </div>
+        <Show when={app.recording()}>
+          {(r) => (
+            <button class="recording" onClick={() => void app.stopRecording()}>
+              Stop recording {r().what === 'iq' ? 'I/Q' : 'audio'} <span>{formatTime(r().seconds)}</span>
+            </button>
+          )}
+        </Show>
         <Show when={app.running()}>
           {(r) => (
             <div class="source">

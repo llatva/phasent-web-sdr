@@ -15,6 +15,7 @@ export interface DspExports {
   rx_set_volume(v: number): void;
   rx_set_squelch(dbfs: number): void;
   rx_set_auto_balance(on: number): void;
+  rx_set_noise(blank: number, reductionDb: number, notch: number): void;
   rx_set_trim(trim: number): void;
   rx_level(): number;
   rx_flags(): number;

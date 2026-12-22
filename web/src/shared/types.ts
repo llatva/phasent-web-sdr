@@ -37,6 +37,11 @@ export interface DspParams {
   squelchDbfs: number;
   autoBalance: boolean;
   eq: number[];
+  /** Noise blanker threshold, 0 = off. */
+  blank: number;
+  /** Noise reduction in dB, 0 = off. */
+  reductionDb: number;
+  notch: boolean;
 }
 
 export type DspMessage =
@@ -83,4 +88,15 @@ export interface WavInfo {
   float: boolean;
   dataStart: number;
   frames: number;
+  /** From the `auxi` chunk of SDR recordings. */
+  centreHz?: number;
 }
+
+export type RecordKind = 'iq' | 'audio';
+export type RecordMessage =
+  | { type: 'start'; what: RecordKind; ring: Ring; stats: SharedArrayBuffer; dir: FileSystemDirectoryHandle; rate: number; bits: 16 | 24; dialHz: number; mode: Mode }
+  | { type: 'stop' };
+export type RecordEvent =
+  | { type: 'progress'; seconds: number; bytes: number; lost: number }
+  | { type: 'done'; files: string[]; seconds: number; lost: number }
+  | { type: 'error'; message: string };

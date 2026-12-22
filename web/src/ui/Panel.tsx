@@ -1,65 +1,12 @@
-import { createEffect, createSignal, For, onCleanup, Show, type JSX } from 'solid-js';
+import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { App } from '../app';
-import { DEFAULTS, EDGE_LIMIT, FFT_SIZES, fromJson, SQUELCH_OFF, STEPS, toJson, type AgcSpeed } from '../settings/settings';
-import { THEMES, type ThemeId } from '../settings/themes';
+import { DEFAULTS, EDGE_LIMIT, FFT_SIZES, fromJson, SQUELCH_OFF, STEPS, toJson, type AgcSpeed, type BlankerLevel } from '../settings/settings';
+import { Bookmarks } from './Bookmarks';
+import { Check, download, FileButton, Section, Select, Slider } from './controls';
+import { RecordSection } from './RecordSection';
+import { ThemeSection } from './ThemeSection';
 import { Stat } from '../shared/types';
 import { parseKhz } from './format';
-
-function Slider(props: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step?: number;
-  text: string;
-  reset?: number;
-  onInput: (v: number) => void;
-}) {
-  return (
-    <label class="slider">
-      <span>{props.label}</span>
-      <output>{props.text}</output>
-      <input
-        type="range"
-        min={props.min}
-        max={props.max}
-        step={props.step ?? 1}
-        value={props.value}
-        onInput={(e) => props.onInput(e.currentTarget.valueAsNumber)}
-        onDblClick={() => props.reset !== undefined && props.onInput(props.reset)}
-      />
-    </label>
-  );
-}
-
-function Check(props: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <label class="check">
-      <input type="checkbox" checked={props.checked} onChange={(e) => props.onChange(e.currentTarget.checked)} />
-      <span>{props.label}</span>
-    </label>
-  );
-}
-
-function Select<T extends string | number>(props: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void }) {
-  return (
-    <label class="select">
-      <span>{props.label}</span>
-      <select onChange={(e) => props.onChange(props.options[e.currentTarget.selectedIndex][0])}>
-        <For each={props.options}>{([v, text]) => <option selected={v === props.value}>{text}</option>}</For>
-      </select>
-    </label>
-  );
-}
-
-function Section(props: { title: string; open?: boolean; children: JSX.Element }) {
-  return (
-    <details open={props.open}>
-      <summary>{props.title}</summary>
-      <div class="section">{props.children}</div>
-    </details>
-  );
-}
 
 const EQ_LABELS = ['120', '350', '900', '1.8k', '3.2k'];
 
@@ -106,9 +53,21 @@ export function Panel(props: { app: App }) {
         <Outputs app={app} />
       </Section>
 
+      <Section title="Noise" open>
+        <Slider label="Noise reduction" min={0} max={30} value={s.reductionDb} reset={0} text={s.reductionDb ? `${s.reductionDb} dB` : 'Off'}
+          onInput={(v) => set('reductionDb', v)} />
+        <Select label="Noise blanker" value={s.blanker} onChange={(v: BlankerLevel) => set('blanker', v)}
+          options={[['off', 'Off'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]} />
+        <Check label="Automatic notch" checked={s.notch} onChange={(v) => set('notch', v)} />
+        <Show when={s.notch && (s.mode === 'cw' || s.mode === 'nfm')}>
+          <p class="note">The notch is inactive in {s.mode === 'cw' ? 'CW, where it would remove the signal itself' : 'FM'}.</p>
+        </Show>
+      </Section>
+
+      <Bookmarks app={app} />
+      <RecordSection app={app} />
+
       <Section title="Display" open>
-        <Select label="Theme" value={s.theme} onChange={(v: ThemeId) => set('theme', v)}
-          options={Object.entries(THEMES).map(([id, t]) => [id as ThemeId, t.name] as const)} />
         <Check label="Automatic level" checked={s.autoRange} onChange={(v) => set('autoRange', v)} />
         <Show when={s.autoRange}
           fallback={
@@ -130,7 +89,11 @@ export function Panel(props: { app: App }) {
         <Slider label="Trace smoothing" min={0} max={0.98} step={0.02} value={1 - s.averaging} text={`${Math.round((1 - s.averaging) * 100)} %`}
           onInput={(v) => set('averaging', 1 - v)} />
         <Check label="Peak hold" checked={s.peakHold} onChange={(v) => set('peakHold', v)} />
+        <Select label="Amateur bands" value={s.bandRegion} onChange={(v) => set('bandRegion', v)}
+          options={[[0, 'Hidden'], [1, 'Region 1'], [2, 'Region 2'], [3, 'Region 3']]} />
       </Section>
+
+      <ThemeSection app={app} />
 
       <Section title="Radio">
         <Select label="Tuning step" value={s.step} onChange={(v) => set('step', v)}
@@ -182,17 +145,7 @@ function Outputs(props: { app: App }) {
 }
 
 function SettingsFile(props: { app: App }) {
-  let picker!: HTMLInputElement;
   const [note, setNote] = createSignal('');
-
-  function download(): void {
-    const url = URL.createObjectURL(new Blob([toJson(props.app.settings)], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `phasent-web-sdr-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
 
   async function upload(file: File): Promise<void> {
     try {
@@ -206,15 +159,9 @@ function SettingsFile(props: { app: App }) {
   return (
     <Section title="Settings file">
       <div class="row">
-        <button onClick={download}>Download</button>
-        <button onClick={() => picker.click()}>Import…</button>
+        <button onClick={() => download(`phasent-web-sdr-${new Date().toISOString().slice(0, 10)}.json`, toJson(props.app.settings))}>Download</button>
+        <FileButton testId="settings-file" onFile={upload}>Import…</FileButton>
       </div>
-      <input ref={picker} type="file" accept=".json,application/json" hidden data-testid="settings-file"
-        onChange={(e) => {
-          const f = e.currentTarget.files?.[0];
-          e.currentTarget.value = '';
-          if (f) void upload(f);
-        }} />
       <p role="status" class="note">{note()}</p>
     </Section>
   );

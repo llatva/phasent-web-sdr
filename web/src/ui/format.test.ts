@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { formatHz, parseKhz, sUnits, tickStep } from './format';
+import { formatBytes, formatHz, formatTime, parseKhz, sUnits, tickStep } from './format';
 
 it('formats and reads frequencies', () => {
   expect(formatHz(14_074_000)).toBe('14.074.000');
@@ -16,4 +16,9 @@ it('gives S-units', () => {
 it('chooses round tick steps', () => {
   expect(tickStep(93750 / 1200, 90)).toBe(10_000);
   expect(tickStep(1, 90)).toBe(100);
+});
+
+it('shows recording time and size', () => {
+  expect([5.9, 75, 3725].map(formatTime)).toEqual(['00:05', '01:15', '1:02:05']);
+  expect([375_000, 22_500_000, 1.35e9].map(formatBytes)).toEqual(['375 kB', '22.5 MB', '1.35 GB']);
 });

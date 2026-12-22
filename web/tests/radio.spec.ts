@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 
 declare const phasent: import('../src/app').App;
-declare const radio: { log: string[]; dial: number; say(text: string): void };
+declare const radio: { log: string[]; dial: number; waiting: number; overlaps: number; say(text: string): void };
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -26,13 +26,17 @@ test.beforeEach(async ({ page }) => {
     const enc = new TextEncoder();
     let out: ReadableStreamDefaultController<Uint8Array>;
     let line = '';
-    const r = { log: [] as string[], dial: 7_100_000, say: (t: string) => out.enqueue(enc.encode(t)) };
+    const r = { log: [] as string[], dial: 7_100_000, waiting: 0, overlaps: 0, say: (t: string) => out.enqueue(enc.encode(t)) };
     const run = (l: string) => {
       if (!l) return;
       r.log.push(l);
       const fa = /^FA(\d*);$/.exec(l);
       if (fa?.[1]) r.dial = Number(fa[1]);
-      const reply = () => r.say(fa ? `\r\nFA${String(r.dial).padStart(11, '0')};` : '\r\nok\r\nphasentRX> ');
+      if (fa?.[1] && ++r.waiting > 1) r.overlaps++;
+      const reply = () => {
+        if (fa?.[1]) r.waiting--;
+        r.say(fa ? `\r\nFA${String(r.dial).padStart(11, '0')};` : '\r\nok\r\nphasentRX> ');
+      };
       setTimeout(reply, fa?.[1] ? 15 : 0);
     };
     const port = {
@@ -71,7 +75,7 @@ test('takes the frequency from the radio and shows its signal', async ({ page })
     const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
     const c = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!;
     c.drawImage(bmp, 0, 0);
-    const d = c.getImageData(0, 195, bmp.width, 1).data;
+    const d = c.getImageData(0, 206, bmp.width, 1).data;
     let best = 0;
     for (let x = 0; x < bmp.width; x++) if (d[4 * x] + d[4 * x + 1] + d[4 * x + 2] > d[4 * best] + d[4 * best + 1] + d[4 * best + 2]) best = x;
     return 7_090_000 + ((best + 0.5) / bmp.width - 0.5) * 48000;
@@ -93,7 +97,11 @@ test('retunes the radio only when needed, and does not jump back', async ({ page
   });
   await page.waitForTimeout(200);
   expect(await state(page)).toMatchObject({ dial: 14_040_000, centre: 14_030_000, radio: 14_040_000 });
-  expect(await page.evaluate(() => radio.log.length)).toBeLessThan(25);
+  // Each command waits for the answer to the one before, however slow the
+  // computer is, so the radio is never flooded.
+  const { sent, overlaps } = await page.evaluate(() => ({ sent: radio.log.length, overlaps: radio.overlaps }));
+  console.log(`${sent} commands for 41 requests`);
+  expect(overlaps).toBe(0);
 });
 
 test('follows the encoder and menus on the radio', async ({ page }) => {
@@ -104,4 +112,21 @@ test('follows the encoder and menus on the radio', async ({ page }) => {
   await page.evaluate(() => phasent.setGain(12));
   await page.waitForTimeout(100);
   expect(await page.evaluate(() => radio.log.at(-1))).toBe('codec micgain 12');
+});
+
+test('starts a new I/Q file after a retune', async ({ page }) => {
+  const names = await page.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('rec', { create: true });
+    window.showDirectoryPicker = async () => dir;
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    await phasent.record('iq');
+    await wait(800);
+    phasent.retune(14_200_000);
+    await wait(1500);
+    await phasent.stopRecording();
+    const out: string[] = [];
+    for await (const n of (dir as any).keys()) out.push(n);
+    return out.sort();
+  });
+  expect(names.map((n) => /_(\d+)Hz/.exec(n)![1]).sort()).toEqual(['14190000', '7090000']);
 });

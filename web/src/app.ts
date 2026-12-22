@@ -3,11 +3,12 @@ import { batch, createEffect, createRoot, createSignal } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
 import { Engine } from './engine';
 import { LO_OFFSET_HZ, PHASENT_USB, Radio, TUNING_RANGE, type RadioEvent } from './radio/serial';
-import { AGC_MS, load, MIN_WIDTH, EDGE_LIMIT, maxWidth, save, SQUELCH_OFF, type Settings } from './settings/settings';
-import { applyTheme, gradientTexture, rgb, THEMES } from './settings/themes';
-import { Stat, type DspParams, type Mode } from './shared/types';
+import { AGC_MS, BLANKER, load, MIN_WIDTH, EDGE_LIMIT, maxWidth, save, SQUELCH_OFF, type Bookmark, type Settings } from './settings/settings';
+import { applyTheme, findTheme, gradientTexture, isPredefined, rgb, type Theme } from './settings/themes';
+import { Stat, type DspParams, type Mode, type RecordKind } from './shared/types';
+import { MODE_NAMES } from './ui/format';
 import { GENERATOR_CENTRE } from './sources/generator';
-import { centreFromName } from './sources/wav';
+import { centreFromName, readWavInfo } from './sources/wav';
 
 export type SourceKind = 'generator' | 'file' | 'audio' | 'bulk';
 export interface Running {
@@ -16,8 +17,12 @@ export interface Running {
   rate: number;
 }
 
-/** Height of the frequency scale between trace and waterfall, CSS pixels. */
-export const SCALE_HEIGHT = 24;
+export interface Recording {
+  what: RecordKind;
+  seconds: number;
+  bytes: number;
+  lost: number;
+}
 
 function createApp() {
   const [settings, setSettings] = createStore<Settings>(load());
@@ -26,6 +31,10 @@ function createApp() {
   const [message, setMessage] = createSignal('');
   const [radioOn, setRadioOn] = createSignal(false);
   const [muted, setMuted] = createSignal(false);
+  const [recording, setRecording] = createSignal<Recording>();
+  /** Result of the last recording. */
+  const [recorded, setRecorded] = createSignal('');
+  const [folder, setFolder] = createSignal<FileSystemDirectoryHandle>();
   const [centre, setCentreSignal] = createSignal(settings.dialHz - LO_OFFSET_HZ);
   /** Visible part of the band, relative to its centre. */
   const [view, setViewSignal] = createSignal({ mid: 0, span: 93_750 });
@@ -40,11 +49,27 @@ function createApp() {
       if (/disconnected|no longer connected|changed its sample rate/.test(text)) void stop();
     },
     onCentre: (hz) => setCentre(hz),
+    onRecord: (e) => {
+      if (e.type === 'progress') {
+        setRecording((r) => r && { ...r, ...e });
+        return;
+      }
+      setRecording(undefined);
+      if (e.type === 'error') setMessage(e.message);
+      else
+        setRecorded(
+          `Saved ${e.files.length === 1 ? e.files[0] : `${e.files.length} files, from ${e.files[0]}`}.` +
+            (e.lost ? ` ${e.lost} samples were lost because the computer was too busy.` : ''),
+        );
+    },
   });
 
   engine.stats[Stat.CentreHz] = centre();
 
   const rate = () => running()?.rate ?? 93_750;
+  const theme = () => findTheme(settings.theme, settings.customThemes);
+  /** Height between trace and waterfall in CSS pixels: scale and band row. */
+  const scaleHeight = () => (settings.bandRegion ? 38 : 24);
   const filter = () => settings.filters[settings.mode];
 
   const params = (): DspParams => ({
@@ -59,6 +84,9 @@ function createApp() {
     squelchDbfs: settings.squelch <= SQUELCH_OFF ? -999 : settings.squelch,
     autoBalance: settings.autoBalance,
     eq: [...settings.eq],
+    blank: BLANKER[settings.blanker],
+    reductionDb: settings.reductionDb,
+    notch: settings.notch,
   });
 
   function setCentre(hz: number): void {
@@ -132,11 +160,12 @@ function createApp() {
     await radio.initialise();
   }
 
-  async function start(kind: SourceKind, label: string, begin: () => Promise<number>, at?: number): Promise<void> {
+  async function start(kind: SourceKind, label: string, begin: () => Promise<number>, centreAt?: () => number): Promise<void> {
     setBusy(true);
     setMessage('');
     try {
       const newRate = await begin();
+      const at = centreAt?.();
       batch(() => {
         setRunning({ kind, label, rate: newRate });
         if (at !== undefined) setCentre(at);
@@ -152,11 +181,21 @@ function createApp() {
     }
   }
 
-  const demo = () => start('generator', 'Demo signals', () => engine.startGenerator(params(), settings.outputDevice), GENERATOR_CENTRE);
+  const demo = () => start('generator', 'Demo signals', () => engine.startGenerator(params(), settings.outputDevice), () => GENERATOR_CENTRE);
 
   function openFile(file: File): Promise<void> {
     lastFile = file;
-    return start('file', file.name, () => engine.startFile(file, settings.swapIq, params(), settings.outputDevice), centreFromName(file.name) ?? 0);
+    let hz = centreFromName(file.name) ?? 0;
+    return start(
+      'file',
+      file.name,
+      async () => {
+        const info = await readWavInfo(file);
+        hz = info.centreHz ?? hz;
+        return engine.startFile(file, info, settings.swapIq, params(), settings.outputDevice);
+      },
+      () => hz,
+    );
   }
 
   async function connect(): Promise<void> {
@@ -203,6 +242,74 @@ function createApp() {
     setSettings('filters', mode, { lo, hi });
   }
 
+  function addBookmark(name: string): void {
+    const { dialHz: hz, mode } = settings;
+    const b: Bookmark = { id: crypto.randomUUID(), name: name.trim().slice(0, 100) || `${(hz / 1000).toFixed(1)} ${MODE_NAMES[mode]}`, hz, mode, ...filter() };
+    setSettings('bookmarks', (all) => [...all, b].sort((x, y) => x.hz - y.hz));
+  }
+
+  function recall(b: Bookmark): void {
+    batch(() => {
+      setSettings('filters', b.mode, { lo: b.lo, hi: b.hi });
+      setMode(b.mode);
+      tune(b.hz);
+    });
+    setMessage(settings.dialHz === b.hz ? '' : `“${b.name}” is outside the received band, and the radio is not under the app’s control.`);
+  }
+
+  const removeBookmark = (id: string) => setSettings('bookmarks', (all) => all.filter((b) => b.id !== id));
+  const renameBookmark = (id: string, name: string) => {
+    if (name.trim()) setSettings('bookmarks', (b) => b.id === id, 'name', name.trim().slice(0, 100));
+  };
+
+  async function chooseFolder(): Promise<FileSystemDirectoryHandle | undefined> {
+    if (!window.showDirectoryPicker) {
+      setMessage('This browser cannot record to disk. Use Chrome, Edge or Chromium.');
+      return undefined;
+    }
+    try {
+      const dir = await window.showDirectoryPicker({ id: 'recordings', mode: 'readwrite', startIn: 'music' });
+      setFolder(dir);
+      return dir;
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) setMessage(explain(e));
+      return undefined;
+    }
+  }
+
+  async function record(what: RecordKind): Promise<void> {
+    const dir = folder() ?? (await chooseFolder());
+    // The source may have been stopped while the folder dialog was open.
+    if (!dir || !running() || recording()) return;
+    setRecorded('');
+    setMessage('');
+    setRecording({ what, seconds: 0, bytes: 0, lost: 0 });
+    engine.startRecording(what, dir, { rate: rate(), bits: settings.recordBits, dialHz: settings.dialHz, mode: settings.mode });
+  }
+
+  /** Adds a theme and selects it. */
+  function addTheme(t: Theme): void {
+    const id = `own-${crypto.randomUUID()}`;
+    batch(() => {
+      setSettings('customThemes', id, structuredClone(unwrap(t)));
+      setSettings('theme', id);
+    });
+  }
+
+  function editTheme(change: (t: Theme) => Theme): void {
+    if (!isPredefined(settings.theme)) setSettings('customThemes', settings.theme, change(structuredClone(unwrap(theme()))));
+  }
+
+  function removeTheme(): void {
+    const id = settings.theme;
+    if (isPredefined(id)) return;
+    batch(() => {
+      setSettings('theme', 'phasent');
+      // In a Solid store, undefined deletes the key.
+      setSettings('customThemes', id, undefined!);
+    });
+  }
+
   function setGain(db: number): void {
     setSettings('gainDb', db);
     void radio?.setGain(db);
@@ -230,8 +337,8 @@ function createApp() {
     engine.setView(centre() + mid - span / 2, centre() + mid + span / 2);
   });
   createEffect(() => {
-    const theme = THEMES[settings.theme];
-    applyTheme(theme);
+    const t = theme();
+    applyTheme(t);
     engine.setConfig({
       fftSize: settings.fftSize,
       rowsPerSecond: settings.rowsPerSecond,
@@ -241,10 +348,10 @@ function createApp() {
       averaging: settings.averaging,
       peakHold: settings.peakHold,
       traceHeight: settings.traceHeight,
-      scaleHeight: SCALE_HEIGHT,
-      gradient: gradientTexture(theme.gradient),
-      background: rgb(theme.ui.bg).map((v) => v / 255) as [number, number, number],
-      trace: rgb(theme.trace).map((v) => v / 255) as [number, number, number],
+      scaleHeight: scaleHeight(),
+      gradient: gradientTexture(t.gradient),
+      background: rgb(t.ui.bg).map((v) => v / 255) as [number, number, number],
+      trace: rgb(t.trace).map((v) => v / 255) as [number, number, number],
     });
   });
 
@@ -255,9 +362,13 @@ function createApp() {
     timer = setTimeout(() => save(unwrap(settings)), 300);
   });
   addEventListener('pagehide', () => save(unwrap(settings)));
+  // A recording only becomes a file when it is closed.
+  addEventListener('beforeunload', (e) => recording() && e.preventDefault());
 
   return {
     settings, setSettings, running, busy, message, setMessage, radioOn, muted, setMuted, centre, view, setView, engine,
+    recording, recorded, folder, chooseFolder, record, stopRecording: () => engine.stopRecording(),
+    addBookmark, recall, removeBookmark, renameBookmark, theme, addTheme, editTheme, removeTheme, scaleHeight,
     rate, filter, tune, retune, setMode, setFilter, setGain, setSwap, replaceSettings, demo, openFile, connect, connectBulk, stop,
     /** Tells the app what the dial shows when there is no serial link. */
     setRadioDial: (hz: number) => batch(() => { setCentre(hz - LO_OFFSET_HZ); setSettings('dialHz', hz); }),

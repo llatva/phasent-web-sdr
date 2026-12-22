@@ -3,9 +3,12 @@
 //! amplitude 1.0 is 0 dBFS.
 
 pub mod agc;
+pub mod blanker;
+pub mod denoise;
 pub mod eq;
 pub mod fir;
 pub mod frontend;
+pub mod notch;
 pub mod osc;
 pub mod receiver;
 pub mod resample;

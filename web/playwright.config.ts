@@ -15,5 +15,9 @@ export default defineConfig({
       args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', '--enable-unsafe-swiftshader'],
     },
   },
+  projects: [
+    { name: 'features', testIgnore: 'realtime.spec.ts' },
+    { name: 'realtime', testMatch: 'realtime.spec.ts', dependencies: ['features'] },
+  ],
   webServer: { command: 'npx vite preview --port 4173 --strictPort', port: 4173, reuseExistingServer: true },
 });

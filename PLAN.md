@@ -10,8 +10,8 @@ A browser-based SDR receiver for the PhasentRX. It reads I/Q over USB, shows a l
 | W2 Waterfall and spectrum | Done. 60 fps at 1400 × 800 on Intel UHD graphics; 2560 × 1440 not measured |
 | W3 Radio connection | USB audio and serial control work. Bulk USB is written against [docs/iq-protocol.md](docs/iq-protocol.md) but has no firmware to test with |
 | W4 SSB, CW, AM, filters, AGC, audio | Done, except the one-hour on-air test |
-| W5 | Synchronous AM, narrow FM and EQ done. Noise blanker, noise reduction and notch not started |
-| W6 | Settings files and six themes done. Custom themes, bookmarks, recording not started |
+| W5 | Done: synchronous AM, narrow FM, EQ, noise blanker, noise reduction, automatic notch |
+| W6 | Done: settings files, themes with editor, bookmarks, band markers, I/Q and audio recording |
 | W7, W8 | Not started |
 | F1–F3 (firmware) | Not started. F1 blocks useful reception: half of the samples are missing |
 
@@ -133,8 +133,8 @@ Each block starts with a fixed header:
 5. Channel filter: linear-phase FIR with draggable low and high edges. Changes cross-fade to avoid clicks.
 6. S-meter and squelch, measured before AGC.
 7. Demodulator: SSB, CW with adjustable pitch, AM, synchronous AM with sideband selection, or narrow FM with de-emphasis.
-8. AGC with fast, medium, slow and manual settings. Not used for FM.
-9. Automatic notch and spectral noise reduction.
+8. Automatic notch (not in CW or FM), then spectral noise reduction. Both come before the AGC, so a whistle cannot hold the gain down and gain changes do not disturb the noise estimate. Noise reduction adds about 44 ms of delay.
+9. AGC with fast, medium, slow and manual settings. Not used for FM.
 10. Audio: high-pass and low-pass, 5-band parametric EQ, volume, limiter.
 11. Resample to the output device's rate.
 
@@ -168,8 +168,8 @@ Layout: the waterfall fills the window. A slim top bar has frequency, mode and S
 - Users can copy a theme, edit it and share it as JSON.
 
 **Recordings**
-- Raw I/Q is written straight to disk as WAV, with rate, centre frequency and start time as metadata.
-- An hour takes about 1.35 GB at 16-bit and 2.0 GB at 24-bit. Files split before WAV's 4 GB limit.
+- Raw I/Q is written straight to disk as WAV, with rate, centre frequency and start time in the `auxi` chunk and the file name.
+- An hour takes about 1.35 GB at 16-bit and 2.0 GB at 24-bit. Files split at 2 GB, because some programs cannot read larger WAV files, and after a retune, because a file holds one centre frequency.
 
 ## 10. Performance targets
 

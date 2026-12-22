@@ -17,6 +17,7 @@ function apply(d: DspExports, p: DspParams): void {
   d.rx_set_volume(p.volume);
   d.rx_set_squelch(p.squelchDbfs);
   d.rx_set_auto_balance(p.autoBalance ? 1 : 0);
+  d.rx_set_noise(p.blank, p.reductionDb, p.notch ? 1 : 0);
   p.eq.forEach((g, b) => d.rx_set_eq(b, g));
 }
 

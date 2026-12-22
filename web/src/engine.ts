@@ -2,9 +2,8 @@
 import { PHASENT_USB } from './radio/serial';
 import { compileDsp } from './shared/dsp-module';
 import { createRing } from './shared/ring';
-import { Stat, type DspMessage, type DspParams, type RenderConfig, type RenderMessage, type SourceEvent, type SourceMessage } from './shared/types';
+import { Stat, type DspMessage, type DspParams, type Mode, type RecordEvent, type RecordKind, type RecordMessage, type RenderConfig, type RenderMessage, type SourceEvent, type SourceMessage, type WavInfo } from './shared/types';
 import { GENERATOR_RATE } from './sources/generator';
-import { readWavInfo } from './sources/wav';
 import captureUrl from './worklets/capture.ts?worker&url';
 import playbackUrl from './worklets/playback.ts?worker&url';
 
@@ -14,6 +13,7 @@ const BULK_RATE = 93_750;
 export interface EngineEvents {
   onError(message: string): void;
   onCentre(hz: number): void;
+  onRecord(e: RecordEvent): void;
 }
 
 const bulkInterface = (d: USBDevice) =>
@@ -27,6 +27,9 @@ export class Engine {
   private readonly render = new Worker(new URL('./workers/render.worker.ts', import.meta.url), { type: 'module' });
   private readonly dsp = new Worker(new URL('./workers/dsp.worker.ts', import.meta.url), { type: 'module' });
   private readonly source = new Worker(new URL('./workers/source.worker.ts', import.meta.url), { type: 'module' });
+  private readonly recorder = new Worker(new URL('./workers/record.worker.ts', import.meta.url), { type: 'module' });
+  private recordingEnd: (() => void) | undefined;
+  private recordingDone: Promise<void> | undefined;
   private readonly module = compileDsp();
   private ctx: AudioContext | undefined;
   private playback: AudioWorkletNode | undefined;
@@ -38,7 +41,14 @@ export class Engine {
       else events.onCentre(e.data.hz);
     };
     this.render.onmessage = (e: MessageEvent<{ message: string }>) => events.onError(e.data.message);
-    for (const w of [this.render, this.dsp, this.source])
+    this.recorder.onmessage = (e: MessageEvent<RecordEvent>) => {
+      if (e.data.type !== 'progress') {
+        this.recordingEnd?.();
+        this.recordingDone = undefined;
+      }
+      events.onRecord(e.data);
+    };
+    for (const w of [this.render, this.dsp, this.source, this.recorder])
       w.onerror = (e) => events.onError(`Internal error: ${e.message || 'a worker failed to start'}`);
     this.module.catch((e) => events.onError(String(e.message ?? e)));
   }
@@ -131,8 +141,7 @@ export class Engine {
     return GENERATOR_RATE;
   }
 
-  async startFile(file: File, swap: boolean, params: DspParams, output: string): Promise<number> {
-    const info = await readWavInfo(file);
+  async startFile(file: File, info: WavInfo, swap: boolean, params: DspParams, output: string): Promise<number> {
     await this.stop();
     await this.begin(info.rate, params, output);
     this.startWorkerSource({ type: 'file', iq: this.iq, stats: this.statsSab, file, info, swap });
@@ -201,7 +210,29 @@ export class Engine {
     }
   }
 
+  startRecording(what: RecordKind, dir: FileSystemDirectoryHandle, o: { rate: number; bits: 16 | 24; dialHz: number; mode: Mode }): void {
+    this.recordingDone = new Promise((r) => (this.recordingEnd = r));
+    this.recorder.postMessage({
+      type: 'start',
+      what,
+      dir,
+      stats: this.statsSab,
+      ring: what === 'iq' ? this.iq : this.audioRing,
+      ...o,
+      ...(what === 'audio' && { rate: this.outputRate, bits: 16 }),
+    } satisfies RecordMessage);
+  }
+
+  /** Resolves when the file is complete. */
+  async stopRecording(): Promise<void> {
+    if (!this.recordingDone) return;
+    this.recorder.postMessage({ type: 'stop' } satisfies RecordMessage);
+    await this.recordingDone;
+  }
+
   async stop(): Promise<void> {
+    // A recording must not continue into a source with another rate.
+    await this.stopRecording();
     const stop = this.stopInput;
     this.stopInput = undefined;
     this.dsp.postMessage({ type: 'stop' } satisfies DspMessage);

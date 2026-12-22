@@ -90,6 +90,11 @@ pub extern "C" fn rx_set_auto_balance(on: u32) {
 }
 
 #[no_mangle]
+pub extern "C" fn rx_set_noise(blank: f64, reduction_db: f64, notch: u32) {
+    rx().set_noise(blank, reduction_db, notch != 0)
+}
+
+#[no_mangle]
 pub extern "C" fn rx_set_trim(trim: f64) {
     rx().set_trim(trim)
 }

@@ -5,6 +5,7 @@ export async function readWavInfo(file: Blob): Promise<WavInfo> {
   const v = new DataView(await file.slice(0, 65536).arrayBuffer());
   const tag = (at: number) => (at + 4 <= v.byteLength ? String.fromCharCode(v.getUint8(at), v.getUint8(at + 1), v.getUint8(at + 2), v.getUint8(at + 3)) : '');
   if (!['RIFF', 'RF64'].includes(tag(0)) || tag(8) !== 'WAVE') throw new Error('This is not a WAV file.');
+  let centreHz: number | undefined;
   let fmt: { rate: number; bits: number; float: boolean } | undefined;
   for (let at = 12; at + 8 <= v.byteLength; ) {
     const id = tag(at);
@@ -15,6 +16,8 @@ export async function readWavInfo(file: Blob): Promise<WavInfo> {
       if (v.getUint16(at + 10, true) !== 2) throw new Error('An I/Q recording needs two channels: I left, Q right.');
       fmt = { rate: v.getUint32(at + 12, true), bits: v.getUint16(at + 22, true), float: code === 3 };
       if (code !== 1 && code !== 3) throw new Error('Compressed WAV files are not supported.');
+    } else if (id === 'auxi' && size >= 36 && at + 44 <= v.byteLength) {
+      centreHz = v.getUint32(at + 8 + 32, true) || undefined;
     } else if (id === 'data') {
       if (!fmt) break;
       const { rate, bits, float } = fmt;
@@ -22,7 +25,7 @@ export async function readWavInfo(file: Blob): Promise<WavInfo> {
       if (rate < 8000 || rate > 400_000) throw new Error(`A sample rate of ${rate} Hz is not supported.`);
       const dataStart = at + 8;
       const bytes = Math.min(size, file.size - dataStart);
-      return { rate, bits, float, dataStart, frames: Math.floor(bytes / (bits / 4)) };
+      return { rate, bits, float, dataStart, frames: Math.floor(bytes / (bits / 4)), ...(centreHz && { centreHz }) };
     }
     at += 8 + size + (size & 1);
   }

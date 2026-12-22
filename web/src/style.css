@@ -94,3 +94,34 @@ dd { margin: 0; text-align: right; }
   .shell.with-panel { grid: 'bar' auto 'main' 1fr 'panel' 45% / minmax(0, 1fr); }
   .panel { border-left: 0; border-top: 1px solid var(--line); }
 }
+
+.grow { flex: 1; min-width: 0; }
+.section input[type='search'] { width: 100%; }
+.section .row { align-items: center; flex-wrap: wrap; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wrap { overflow-wrap: anywhere; }
+.warn { color: var(--warn); }
+.icon { border-color: transparent; background: none; padding: 2px 8px; color: var(--dim); }
+.icon:hover:not(:disabled) { color: var(--text); }
+
+.recording { border-color: var(--warn); color: var(--warn); }
+.recording span { font-family: var(--mono); margin-left: 6px; }
+
+.bookmarks { list-style: none; margin: 0 -8px; padding: 0; max-height: 260px; overflow-y: auto; }
+.bookmarks li { display: flex; align-items: center; border-radius: 4px; }
+.bookmarks li:hover { background: var(--raised); }
+.bookmarks .recall { flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: left; border: 0; background: none; padding: 4px 8px; }
+.bookmarks .recall span { overflow: hidden; text-overflow: ellipsis; }
+.bookmarks small { font-family: var(--mono); color: var(--dim); }
+.bookmarks .current .recall span { color: var(--accent); }
+
+.gradient { height: 12px; border-radius: 3px; }
+.editor { display: flex; flex-direction: column; gap: 10px; }
+.editor > button { align-self: flex-start; }
+.colours { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+.colours label { display: flex; align-items: center; gap: 8px; }
+input[type='color'] { width: 28px; min-height: 24px; height: 24px; padding: 2px !important; cursor: pointer; flex: none; }
+.stops { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.stops input { width: 24px; }
+.stops .icon { padding: 0 5px; min-height: 24px; }
+.stops legend { padding: 0 0 6px; }

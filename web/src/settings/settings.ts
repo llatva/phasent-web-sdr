@@ -1,5 +1,6 @@
+import type { Region } from './bands';
 import type { Mode } from '../shared/types';
-import { THEMES, type ThemeId } from './themes';
+import { isPredefined, isTheme, type CustomThemes, type ThemeId } from './themes';
 
 export const SETTINGS_VERSION = 1;
 const KEY = 'phasent-web-sdr';
@@ -8,6 +9,19 @@ export const AGC_MS = { off: 0, fast: 80, medium: 300, slow: 1000 } as const;
 export type AgcSpeed = keyof typeof AGC_MS;
 export const FFT_SIZES = [1024, 2048, 4096, 8192, 16384, 32768, 65536];
 export const STEPS = [1, 10, 50, 100, 500, 1000, 5000, 9000, 10000];
+
+/** Blanker threshold as a multiple of the average level. */
+export const BLANKER = { off: 0, low: 20, medium: 10, high: 5 } as const;
+export type BlankerLevel = keyof typeof BLANKER;
+
+export interface Bookmark {
+  id: string;
+  name: string;
+  hz: number;
+  mode: Mode;
+  lo: number;
+  hi: number;
+}
 
 export interface Settings {
   dialHz: number;
@@ -24,11 +38,19 @@ export interface Settings {
   autoBalance: boolean;
   swapIq: boolean;
   eq: number[];
+  blanker: BlankerLevel;
+  /** Noise reduction in dB; 0 is off. */
+  reductionDb: number;
+  notch: boolean;
   outputDevice: string;
   gainDb: number;
   /** dBm at 0 dBFS with 0 dB ADC gain. */
   smeterOffset: number;
+  recordBits: 16 | 24;
+  bookmarks: Bookmark[];
+  bandRegion: Region;
   theme: ThemeId;
+  customThemes: CustomThemes;
   fftSize: number;
   rowsPerSecond: number;
   autoRange: boolean;
@@ -62,10 +84,17 @@ export const DEFAULTS: Settings = {
   autoBalance: true,
   swapIq: false,
   eq: [0, 0, 0, 0, 0],
+  blanker: 'off',
+  reductionDb: 0,
+  notch: false,
   outputDevice: '',
   gainDb: 0,
   smeterOffset: 0,
+  recordBits: 16,
+  bookmarks: [],
+  bandRegion: 1,
   theme: 'phasent',
+  customThemes: {},
   fftSize: 8192,
   rowsPerSecond: 30,
   autoRange: true,
@@ -101,6 +130,23 @@ const filters = (v: unknown): v is Settings['filters'] =>
     return isObject(f) && typeof f.lo === 'number' && typeof f.hi === 'number' && validFilter(m, f.lo, f.hi);
   });
 
+const bookmarks = (v: unknown): v is Bookmark[] =>
+  Array.isArray(v) &&
+  v.length <= 2000 &&
+  new Set(v.map((b) => b?.id)).size === v.length &&
+  v.every(
+    (b) =>
+      isObject(b) &&
+      typeof b.id === 'string' &&
+      typeof b.name === 'string' &&
+      b.name.length <= 100 &&
+      num(0, 2e9)(b.hz) &&
+      oneOf(Object.keys(DEFAULTS.filters))(b.mode) &&
+      typeof b.lo === 'number' &&
+      typeof b.hi === 'number' &&
+      validFilter(b.mode as Mode, b.lo, b.hi),
+  );
+
 const CHECKS: { [K in keyof Settings]: Check<Settings[K]> } = {
   dialHz: num(0, 2e9),
   mode: oneOf(Object.keys(DEFAULTS.filters) as Mode[]),
@@ -114,10 +160,17 @@ const CHECKS: { [K in keyof Settings]: Check<Settings[K]> } = {
   autoBalance: bool,
   swapIq: bool,
   eq: (v): v is number[] => Array.isArray(v) && v.length === 5 && v.every(num(-15, 15)),
+  blanker: oneOf(Object.keys(BLANKER) as BlankerLevel[]),
+  reductionDb: num(0, 30),
+  notch: bool,
   outputDevice: (v): v is string => typeof v === 'string' && v.length < 200,
   gainDb: num(0, 24),
   smeterOffset: num(-150, 150),
-  theme: oneOf(Object.keys(THEMES) as ThemeId[]),
+  recordBits: oneOf([16, 24] as const),
+  bookmarks,
+  bandRegion: oneOf([0, 1, 2, 3] as const),
+  theme: (v): v is string => typeof v === 'string',
+  customThemes: (v): v is CustomThemes => isObject(v) && Object.entries(v).every(([id, t]) => !isPredefined(id) && isTheme(t)),
   fftSize: oneOf(FFT_SIZES),
   rowsPerSecond: num(5, 60),
   autoRange: bool,
@@ -142,6 +195,10 @@ function check(raw: Record<string, unknown>): { settings: Settings; problems: st
     problems.push('rangeMax');
     settings.rangeMin = DEFAULTS.rangeMin;
     settings.rangeMax = DEFAULTS.rangeMax;
+  }
+  if (!isPredefined(settings.theme as string) && !Object.hasOwn(settings.customThemes as object, settings.theme as string)) {
+    problems.push('theme');
+    settings.theme = DEFAULTS.theme;
   }
   return { settings: settings as unknown as Settings, problems };
 }

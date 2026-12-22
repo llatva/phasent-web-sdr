@@ -1,6 +1,7 @@
 import { createEffect, createSignal, onCleanup, onMount } from 'solid-js';
-import { SCALE_HEIGHT, type App } from '../app';
-import { THEMES } from '../settings/themes';
+import type { App } from '../app';
+import { bandsIn } from '../settings/bands';
+import type { Bookmark } from '../settings/settings';
 import { Stat } from '../shared/types';
 import { formatHz, tickStep } from './format';
 
@@ -48,7 +49,8 @@ export function Waterfall(props: { app: App }) {
   function draw(): void {
     const { w, h, dpr } = size();
     const s = app.settings;
-    const { ui, scheme } = THEMES[s.theme];
+    const { ui, scheme } = app.theme();
+    const SCALE_HEIGHT = app.scaleHeight();
     const [pw, ph] = [Math.round(w * dpr), Math.round(h * dpr)];
     if (overlay.width !== pw || overlay.height !== ph) [overlay.width, overlay.height] = [pw, ph];
     const c = overlay.getContext('2d')!;
@@ -102,6 +104,23 @@ export function Waterfall(props: { app: App }) {
       c.fillStyle = ui.dim;
       if (x > 34 && x < w - 34) c.fillText((f / 1000).toFixed(step < 100 ? 2 : step < 1000 ? 1 : 0), x, top + 14);
     }
+    // Amateur bands below the scale.
+    for (const b of bandsIn(s.bandRegion, f0(), f0() + app.view().span)) {
+      const x0 = Math.max(0, xOf(b.lo));
+      const x1 = Math.min(w, xOf(b.hi));
+      c.globalAlpha = 0.28;
+      c.fillStyle = ui.accent;
+      c.fillRect(x0, top + 24, Math.max(2, x1 - x0), 13);
+      c.globalAlpha = 1;
+      if (x1 - x0 > 40) {
+        c.fillStyle = ui.text;
+        c.textAlign = 'left';
+        c.fillText(b.name, x0 + 6, top + 31);
+        c.textAlign = 'center';
+      }
+    }
+
+    drawBookmarks(c, w, top);
     c.fillStyle = ui.accent;
     c.beginPath();
     c.moveTo(dial - 6, top);
@@ -125,6 +144,46 @@ export function Waterfall(props: { app: App }) {
       c.fillText(text, tx + 6, top + SCALE_HEIGHT + 16);
     }
   }
+
+  let labels: { x0: number; x1: number; y: number; bookmark: Bookmark }[] = [];
+
+  /** Labels in up to three rows; where they do not fit, only the tick stays. */
+  function drawBookmarks(c: CanvasRenderingContext2D, w: number, top: number): void {
+    labels = [];
+    if (!app.running()) return;
+    const { ui } = app.theme();
+    // Without a trace the labels move to the top of the waterfall.
+    const y0 = top >= 40 ? 4 : top + app.scaleHeight() + 4;
+    const rows = top >= 40 ? Math.min(3, Math.floor((top - 8) / 20)) : 2;
+    const ends = Array<number>(rows).fill(0);
+    c.textAlign = 'left';
+    for (const b of app.settings.bookmarks) {
+      const x = xOf(b.hz);
+      if (x < 0 || x > w) continue;
+      c.fillStyle = ui.warn;
+      c.fillRect(Math.round(x), top, 1, 8);
+      const text = b.name.length > 24 ? `${b.name.slice(0, 23)}…` : b.name;
+      const tw = c.measureText(text).width + 12;
+      const x0 = Math.min(x, w - tw);
+      const row = ends.findIndex((end) => x0 >= end);
+      if (row < 0) continue;
+      ends[row] = x0 + tw + 4;
+      const y = y0 + row * 20;
+      if (top >= 40) c.fillRect(Math.round(x), y, 1, top - y);
+      c.fillStyle = ui.raised;
+      c.fillRect(x0, y, tw, 17);
+      c.fillStyle = ui.warn;
+      c.fillText(text, x0 + 6, y + 9);
+      labels.push({ x0, x1: x0 + tw, y, bookmark: b });
+    }
+  }
+
+  const labelAt = (e: MouseEvent) => {
+    const y = e.clientY - host.getBoundingClientRect().top;
+    const x = localX(e);
+    return labels.find((l) => x >= l.x0 && x <= l.x1 && y >= l.y && y <= l.y + 17)?.bookmark;
+  };
+
   createEffect(draw);
 
   type Drag = { kind: 'lo' | 'hi' | 'pan'; x: number; mid: number; moved: boolean };
@@ -143,14 +202,14 @@ export function Waterfall(props: { app: App }) {
     if (e.button !== 0 || !app.running()) return;
     overlay.setPointerCapture(e.pointerId);
     const x = localX(e);
-    drag = { kind: edgeAt(x) ?? 'pan', x, mid: app.view().mid, moved: false };
+    drag = { kind: (labelAt(e) ? undefined : edgeAt(x)) ?? 'pan', x, mid: app.view().mid, moved: false };
   }
 
   function move(e: PointerEvent): void {
     const x = localX(e);
     if (!drag) {
       setHover(app.running() ? x : undefined);
-      setCursor(app.running() && edgeAt(x) ? 'ew-resize' : 'crosshair');
+      setCursor(!app.running() ? 'default' : labelAt(e) ? 'pointer' : edgeAt(x) ? 'ew-resize' : 'crosshair');
       return;
     }
     if (Math.abs(x - drag.x) > 3) drag.moved = true;
@@ -169,7 +228,9 @@ export function Waterfall(props: { app: App }) {
   function up(e: PointerEvent): void {
     if (drag && !drag.moved) {
       const { step } = app.settings;
-      app.tune(Math.round(hzAt(localX(e)) / step) * step);
+      const b = labelAt(e);
+      if (b) app.recall(b);
+      else app.tune(Math.round(hzAt(localX(e)) / step) * step);
     }
     drag = undefined;
     setCursor('crosshair');

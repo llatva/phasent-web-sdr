@@ -41,7 +41,7 @@ export const THEMES = {
   night: {
     name: 'Night red',
     scheme: 'dark',
-    ui: { bg: '#050000', surface: '#0f0302', raised: '#1c0705', line: '#3b120d', text: '#ff7a66', dim: '#c0503f', accent: '#ff4a33', onAccent: '#150000', warn: '#ff9a5c' },
+    ui: { bg: '#050000', surface: '#0f0302', raised: '#1c0705', line: '#3b120d', text: '#ff7a66', dim: '#cc5847', accent: '#ff4a33', onAccent: '#150000', warn: '#ff9a5c' },
     trace: '#ff4a33',
     gradient: ['#050000', '#2a0300', '#640a02', '#a81a08', '#e53a1c', '#ff8a5c'],
   },
@@ -54,7 +54,58 @@ export const THEMES = {
   },
 } as const satisfies Record<string, Theme>;
 
-export type ThemeId = keyof typeof THEMES;
+/** A predefined name, or a key of `customThemes`. */
+export type ThemeId = string;
+export type CustomThemes = Record<string, Theme>;
+
+export const isPredefined = (id: string): id is keyof typeof THEMES => Object.hasOwn(THEMES, id);
+
+export function findTheme(id: string, custom: CustomThemes): Theme {
+  return isPredefined(id) ? THEMES[id] : (custom[id] ?? THEMES.phasent);
+}
+
+const isColour = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+export const GRADIENT_STOPS = { min: 2, max: 12 } as const;
+
+export function isTheme(v: unknown): v is Theme {
+  if (typeof v !== 'object' || v === null) return false;
+  const t = v as Record<string, any>;
+  return (
+    typeof t.name === 'string' && t.name.trim().length > 0 && t.name.length <= 60 &&
+    (t.scheme === 'dark' || t.scheme === 'light') &&
+    typeof t.ui === 'object' && t.ui !== null &&
+    Object.keys(THEMES.phasent.ui).every((k) => isColour(t.ui[k])) &&
+    isColour(t.trace) &&
+    Array.isArray(t.gradient) && t.gradient.length >= GRADIENT_STOPS.min && t.gradient.length <= GRADIENT_STOPS.max && t.gradient.every(isColour)
+  );
+}
+
+export const themeToJson = (theme: Theme) => JSON.stringify({ app: 'phasent-web-sdr', version: 1, theme }, null, 2);
+
+export function themeFromJson(text: string): Theme {
+  let raw: any;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error('The file is not valid JSON.');
+  }
+  if (raw?.app !== 'phasent-web-sdr' || !raw.theme) throw new Error('This is not a PhasentRX Web SDR theme file.');
+  if (!isTheme(raw.theme)) throw new Error('The theme has missing or invalid colours.');
+  // Copy known fields only, so that nothing else ends up in the settings.
+  const { name, scheme, ui, trace, gradient } = raw.theme as Theme;
+  const known = Object.keys(THEMES.phasent.ui) as (keyof Theme['ui'])[];
+  return { name, scheme, trace, gradient: [...gradient], ui: Object.fromEntries(known.map((k) => [k, ui[k]])) as Theme['ui'] };
+}
+
+/** WCAG contrast ratio, 1 to 21. Normal text needs 4.5. */
+export function contrast(a: string, b: string): number {
+  const lum = (c: string) => {
+    const [r, g, bl] = rgb(c).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [x, y] = [lum(a), lum(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
 
 export function rgb(hex: string): [number, number, number] {
   const v = parseInt(hex.slice(1), 16);
