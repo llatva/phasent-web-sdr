@@ -1,0 +1,207 @@
+import { createSignal, For, onCleanup, Show } from 'solid-js';
+import { MIN_SPAN, type App } from '../app';
+import { MODES, Stat } from '../shared/types';
+import { CwText } from './CwText';
+import { Dial } from './Dial';
+import { formatTime, MODE_NAMES, sUnits } from './format';
+import { ReceiverPanel, ViewPanel } from './Panel';
+import { Splitter } from './Splitter';
+import { StatusBar } from './StatusBar';
+import { Waterfall } from './Waterfall';
+
+/** From package.json, filled in by Vite. */
+declare const __VERSION__: string;
+
+export function Shell(props: { app: App }) {
+  const app = props.app;
+
+  function key(e: KeyboardEvent): void {
+    const t = e.target as HTMLElement;
+    if (e.ctrlKey || e.metaKey || e.altKey || t.closest('input, select, textarea')) return;
+    const { step, dialHz } = app.settings;
+    const actions: Record<string, () => void> = {
+      ArrowRight: () => app.tune(dialHz + step * (e.shiftKey ? 10 : 1)),
+      ArrowLeft: () => app.tune(dialHz - step * (e.shiftKey ? 10 : 1)),
+      '+': () => app.zoom(1.5),
+      '-': () => app.zoom(1 / 1.5),
+      '0': () => app.setView(0, app.rate()),
+      b: () => app.addBookmark(''),
+      m: () => app.setMuted(!app.muted()),
+      r: () => app.setSettings('leftOpen', (v) => !v),
+      v: () => app.setSettings('rightOpen', (v) => !v),
+      p: () => {
+        const open = !(app.settings.leftOpen || app.settings.rightOpen);
+        app.setSettings({ leftOpen: open, rightOpen: open });
+      },
+    };
+    MODES.forEach((m, k) => (actions[k + 1] = () => app.setMode(m)));
+    const action = actions[e.key];
+    if (!action) return;
+    e.preventDefault();
+    action();
+  }
+  addEventListener('keydown', key);
+  onCleanup(() => removeEventListener('keydown', key));
+
+  return (
+    <div class="shell">
+      <header class="bar">
+        <button class="toggle" aria-expanded={app.settings.leftOpen} title="Key R" onClick={() => app.setSettings('leftOpen', (v) => !v)}>
+          Receiver
+        </button>
+        <Dial app={app} />
+        <div class="modes" role="radiogroup" aria-label="Mode">
+          <For each={MODES}>
+            {(m, k) => (
+              <button role="radio" aria-checked={app.settings.mode === m} title={`Key ${k() + 1}`} onClick={() => app.setMode(m)}>
+                {MODE_NAMES[m]}
+              </button>
+            )}
+          </For>
+        </div>
+        <SMeter app={app} />
+        <div class="volume">
+          <button aria-pressed={app.muted()} title="Key M" onClick={() => app.setMuted(!app.muted())}>{app.muted() ? 'Muted' : 'Mute'}</button>
+          <input type="range" aria-label="Volume" min={0} max={1} step={0.01} value={app.settings.volume}
+            onInput={(e) => app.setSettings('volume', e.currentTarget.valueAsNumber)} />
+        </div>
+        <div class="title" title={`Phasent web SDR (by OH3HZB) v${__VERSION__}`}>
+          Phasent web SDR (by OH3HZB) <small>v{__VERSION__}</small>
+        </div>
+        <Show when={app.recording()}>
+          {(r) => (
+            <button class="recording" onClick={() => void app.stopRecording()}>
+              Stop recording {r().what === 'iq' ? 'I/Q' : 'audio'} <span>{formatTime(r().seconds)}</span>
+            </button>
+          )}
+        </Show>
+        <Show when={app.running()}>
+          {(r) => (
+            <div class="source">
+              <span title={r().label}>{r().label}</span>
+              <button onClick={() => void app.stop()}>Stop</button>
+            </div>
+          )}
+        </Show>
+        <button class="toggle" aria-expanded={app.settings.rightOpen} title="Key V" onClick={() => app.setSettings('rightOpen', (v) => !v)}>
+          View
+        </button>
+      </header>
+      <Show when={app.settings.leftOpen}>
+        <ReceiverPanel app={app} />
+      </Show>
+      <main>
+        <Waterfall app={app} />
+        <Show when={!app.running()}>
+          <Start app={app} />
+        </Show>
+        <div class="bottom">
+          <Show when={app.running()}>
+            <Zoom app={app} />
+          </Show>
+          <Notices app={app} />
+          <Show when={app.running() && app.settings.mode === 'cw' && app.settings.cwDecode}>
+            <CwText app={app} />
+          </Show>
+        </div>
+      </main>
+      <Splitter app={app} side="left" />
+      <Splitter app={app} side="right" />
+      <Show when={app.settings.rightOpen}>
+        <ViewPanel app={app} />
+      </Show>
+      <StatusBar app={app} />
+    </div>
+  );
+}
+
+function Zoom(props: { app: App }) {
+  const app = props.app;
+  const full = () => app.view().span >= app.rate();
+  return (
+    <div class="zoom" role="group" aria-label="Zoom">
+      <button aria-label="Zoom out" title="Zoom out (key -)" disabled={full()} onClick={() => app.zoom(1 / 2)}>−</button>
+      <button aria-label="Zoom in" title="Zoom in (key +). Shift + drag zooms to a range." disabled={app.view().span <= MIN_SPAN} onClick={() => app.zoom(2)}>+</button>
+      <button title="Show the whole band (key 0)" disabled={full()} onClick={() => app.setView(0, app.rate())}>Full</button>
+    </div>
+  );
+}
+
+function SMeter(props: { app: App }) {
+  const [v, setV] = createSignal({ dbm: -200, flags: 0 });
+  const timer = setInterval(() => {
+    const st = props.app.engine.stats;
+    const { smeterOffset, gainDb } = props.app.settings;
+    setV({ dbm: props.app.running() ? st[Stat.LevelDbfs] + smeterOffset - gainDb : -200, flags: st[Stat.Flags] });
+  }, 80);
+  onCleanup(() => clearInterval(timer));
+  // S0 to S9 takes 60 % of the bar, S9+60 the rest.
+  const fill = () => {
+    const d = v().dbm + 73;
+    return Math.max(0, Math.min(1, d < 0 ? 0.6 * (1 + d / 54) : 0.6 + (0.4 * d) / 60));
+  };
+  const calibrated = () => props.app.settings.smeterOffset !== 0;
+  return (
+    <div class="smeter" title={calibrated() ? 'Signal level' : 'Signal level, not calibrated: set S-meter calibration under Radio'}>
+      <div class="smeter-bar"><i style={{ transform: `scaleX(${fill()})` }} /></div>
+      <span>{props.app.running() ? sUnits(v().dbm) : '–'}</span>
+      <span class="dim">{props.app.running() ? `${Math.round(v().dbm)} ${calibrated() ? 'dBm' : 'dBFS'}` : ''}</span>
+      <span class="flag">
+        {!props.app.running() ? '' : !(v().flags & 1) ? 'Squelched' : props.app.settings.mode === 'sam' ? (v().flags & 2 ? 'Locked' : 'No lock') : ''}
+      </span>
+    </div>
+  );
+}
+
+function Start(props: { app: App }) {
+  let picker!: HTMLInputElement;
+  return (
+    <div class="start">
+      <button class="primary" disabled={props.app.busy()} onClick={() => void props.app.connect()}>
+        {props.app.busy() ? 'Connecting…' : 'Connect PhasentRX'}
+      </button>
+      <div class="row">
+        <button disabled={props.app.busy()} onClick={() => void props.app.demo()}>Demo signals</button>
+        <button disabled={props.app.busy()} onClick={() => picker.click()}>Open I/Q recording…</button>
+        <Show when={navigator.usb}>
+          <button disabled={props.app.busy()} title="Needs firmware with the bulk I/Q interface" onClick={() => void props.app.connectBulk()}>
+            Bulk USB…
+          </button>
+        </Show>
+      </div>
+      <input ref={picker} type="file" accept=".wav,audio/wav" hidden data-testid="iq-file"
+        onChange={(e) => {
+          const f = e.currentTarget.files?.[0];
+          e.currentTarget.value = '';
+          if (f) void props.app.openFile(f);
+        }} />
+    </div>
+  );
+}
+
+function Notices(props: { app: App }) {
+  const [short, setShort] = createSignal(0);
+  const timer = setInterval(() => {
+    const r = props.app.running();
+    const got = props.app.engine.stats[Stat.InputRate];
+    setShort(r?.kind === 'audio' && got > 0 && got < r.rate * 0.97 ? got / r.rate : 0);
+  }, 1000);
+  onCleanup(() => clearInterval(timer));
+  return (
+    <div class="notices" role="status">
+      <Show when={props.app.message()}>
+        <p>
+          {props.app.message()} <button onClick={() => props.app.setMessage('')}>Dismiss</button>
+        </p>
+      </Show>
+      <Show when={short()}>
+        <p>
+          Only {Math.round(short() * 100)} % of the samples arrive from the radio, so reception is distorted. This needs a firmware fix (PLAN.md, section 1).
+        </p>
+      </Show>
+      <Show when={props.app.running()?.kind === 'audio' && props.app.rate() < 90_000}>
+        <p class="quiet">The browser limits USB audio to {props.app.rate() / 1000} kHz, about half of the receiver’s bandwidth.</p>
+      </Show>
+    </div>
+  );
+}

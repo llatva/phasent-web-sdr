@@ -1,0 +1,106 @@
+import { instantiateDsp, type DspExports } from '../shared/dsp-module';
+import { RingReader, RingWriter } from '../shared/ring';
+import { MODES, Stat, type CwEvent, type DspMessage, type DspParams } from '../shared/types';
+
+/** Frames per DSP call: about 5 ms at 93.75 kHz. */
+const BLOCK = 512;
+/** Audio kept queued for the sound card. */
+const TARGET_MS = 60;
+
+let dsp: DspExports | undefined;
+let generation = 0;
+
+function apply(d: DspExports, p: DspParams): void {
+  d.rx_set_mode(MODES.indexOf(p.mode), p.lo, p.hi, p.pitch);
+  d.rx_set_offset(p.offset);
+  d.rx_set_cw_decoder(p.cwDecode ? 1 : 0);
+  d.rx_set_agc(p.agcMs, p.manualDb);
+  d.rx_set_volume(p.volume);
+  d.rx_set_squelch(p.squelchDbfs);
+  d.rx_set_auto_balance(p.autoBalance ? 1 : 0);
+  d.rx_set_noise(p.blank, p.reductionDb, p.notch ? 1 : 0);
+  p.eq.forEach((g, b) => d.rx_set_eq(b, g));
+}
+
+self.onmessage = async (ev: MessageEvent<DspMessage>) => {
+  const m = ev.data;
+  if (m.type === 'params') {
+    if (dsp) apply(dsp, m.params);
+    return;
+  }
+  const mine = ++generation;
+  dsp = undefined;
+  if (m.type === 'stop') return;
+  const d = await instantiateDsp(m.module);
+  if (mine !== generation) return;
+  d.rx_init(m.rate, m.outRate);
+  apply(d, m.params);
+  dsp = d;
+
+  const stats = new Float64Array(m.stats);
+  const iq = new RingReader(m.iq);
+  const audio = new RingWriter(m.audio);
+  let input = new Float32Array(0);
+  let output = input;
+  const target = (TARGET_MS / 1000) * m.outRate;
+  let fill = target;
+  let drift = 0;
+  let busy = 0;
+  let since = performance.now();
+
+  /** Growing WASM memory detaches earlier views. */
+  const views = () => {
+    if (input.buffer === d.memory.buffer) return;
+    input = new Float32Array(d.memory.buffer, d.input_ptr(), BLOCK * 2);
+    output = new Float32Array(d.memory.buffer, d.audio_ptr(), 32768);
+  };
+  let wpm = 0;
+  const decoder = new TextDecoder();
+  const reportCw = () => {
+    const n = d.rx_cw_text();
+    const now = Math.round(d.rx_cw_wpm());
+    if (!n && now === wpm) return;
+    wpm = now;
+    const text = decoder.decode(new Uint8Array(d.memory.buffer, d.rx_cw_text_ptr(), n));
+    self.postMessage({ text, wpm } satisfies CwEvent);
+  };
+  self.postMessage({ text: '', wpm } satisfies CwEvent);
+
+  while (mine === generation) {
+    if (iq.available() < BLOCK) {
+      await iq.wait(50);
+      continue;
+    }
+    views(); // A mode change may have allocated.
+    const t0 = performance.now();
+    iq.read(input, BLOCK);
+    const n = d.rx_process(BLOCK);
+    views(); // So may the Morse decoder.
+    audio.write(output, n);
+
+    // Follow the sound card's clock: a fuller queue means slightly less output.
+    fill += 0.01 * (Math.min(audio.fill(), 4 * target) - fill);
+    // The integral part learns the constant clock difference; its gain gives
+    // critical damping with the proportional part's 15 s time constant.
+    const error = Math.max(-1, Math.min(1, (target - fill) / target));
+    drift = Math.max(-0.002, Math.min(0.002, drift + (error * 6.7e-5 * BLOCK) / m.rate));
+    const trim = 1 + error * 0.004 + drift;
+    d.rx_set_trim(trim);
+    reportCw();
+
+    const t1 = performance.now();
+    busy += t1 - t0;
+    stats[Stat.LevelDbfs] = d.rx_level();
+    stats[Stat.Flags] = d.rx_flags();
+    if (t1 - since > 500) {
+      stats[Stat.DspLoad] = busy / (t1 - since);
+      stats[Stat.AudioFillMs] = (fill / m.outRate) * 1000;
+      stats[Stat.LostFrames] = iq.lost;
+      stats[Stat.Trim] = trim;
+      busy = 0;
+      since = t1;
+      // Let parameter messages in even when catching up.
+      await new Promise((r) => setTimeout(r));
+    }
+  }
+};

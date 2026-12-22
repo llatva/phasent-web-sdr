@@ -1,0 +1,429 @@
+/** Application state and the actions that change it. */
+import { batch, createEffect, createRoot, createSignal } from 'solid-js';
+import { createStore, reconcile, unwrap } from 'solid-js/store';
+import { Engine } from './engine';
+import { LO_OFFSET_HZ, PHASENT_USB, Radio, TUNING_RANGE, type RadioEvent } from './radio/serial';
+import { AGC_MS, BLANKER, load, MIN_WIDTH, EDGE_LIMIT, maxWidth, save, TRACE_MAX, SQUELCH_OFF, type Bookmark, type Settings } from './settings/settings';
+import { applyTheme, findTheme, gradientTexture, isPredefined, rgb, type Theme } from './settings/themes';
+import { Stat, type CwEvent, type DspParams, type Mode, type RecordKind } from './shared/types';
+import { MODE_NAMES } from './ui/format';
+import { GENERATOR_CENTRE } from './sources/generator';
+import { centreFromName, readWavInfo } from './sources/wav';
+
+export type SourceKind = 'generator' | 'file' | 'audio' | 'bulk';
+export interface Running {
+  kind: SourceKind;
+  label: string;
+  rate: number;
+}
+
+export interface Recording {
+  what: RecordKind;
+  seconds: number;
+  bytes: number;
+  lost: number;
+}
+
+/** Closest zoom, in Hz across the display. */
+export const MIN_SPAN = 500;
+/** Characters of decoded Morse kept. */
+const CW_KEEP = 20_000;
+
+function createApp() {
+  const [settings, setSettings] = createStore<Settings>(load());
+  const [running, setRunning] = createSignal<Running>();
+  const [busy, setBusy] = createSignal(false);
+  const [message, setMessage] = createSignal('');
+  const [radioOn, setRadioOn] = createSignal(false);
+  /** The radio has answered since the port was opened. */
+  const [radioHeard, setRadioHeard] = createSignal(false);
+  const [muted, setMuted] = createSignal(false);
+  const [recording, setRecording] = createSignal<Recording>();
+  /** Result of the last recording. */
+  const [recorded, setRecorded] = createSignal('');
+  const [folder, setFolder] = createSignal<FileSystemDirectoryHandle>();
+  const [centre, setCentreSignal] = createSignal(settings.dialHz - LO_OFFSET_HZ);
+  /** Visible part of the band, relative to its centre. */
+  const [view, setViewSignal] = createSignal({ mid: 0, span: 93_750 });
+
+  let radio: Radio | undefined;
+  let radioHz: number | undefined;
+  let lastFile: File | undefined;
+
+  const [cwText, setCwText] = createSignal('');
+  const [cwWpm, setCwWpm] = createSignal(0);
+
+  const engine = new Engine({
+    onCw: (e) => onCw(e),
+    onError: (text) => {
+      setMessage(text);
+      if (/disconnected|no longer connected|changed its sample rate/.test(text)) void stop();
+    },
+    onCentre: (hz) => setCentre(hz),
+    onRecord: (e) => {
+      if (e.type === 'progress') {
+        setRecording((r) => r && { ...r, ...e });
+        return;
+      }
+      setRecording(undefined);
+      if (e.type === 'error') setMessage(e.message);
+      else
+        setRecorded(
+          `Saved ${e.files.length === 1 ? e.files[0] : `${e.files.length} files, from ${e.files[0]}`}.` +
+            (e.lost ? ` ${e.lost} samples were lost because the computer was too busy.` : ''),
+        );
+    },
+  });
+
+  engine.stats[Stat.CentreHz] = centre();
+
+  /** Dial frequency of the last decoded text. */
+  let cwDial = 0;
+  function onCw(e: CwEvent): void {
+    setCwWpm(e.wpm);
+    if (!e.text) return;
+    // Another station starts a new line.
+    const moved = Math.abs(settings.dialHz - cwDial) > 100;
+    cwDial = settings.dialHz;
+    setCwText((old) => (old && moved && !old.endsWith('\n') ? `${old}\n` : old).concat(e.text).slice(-CW_KEEP));
+  }
+
+  const rate = () => running()?.rate ?? 93_750;
+  const theme = () => findTheme(settings.theme, settings.customThemes);
+  /** Height between trace and waterfall in CSS pixels: scale and band row. */
+  const scaleHeight = () => (settings.bandRegion ? 38 : 24);
+  /** Height of the whole plot, set by the waterfall. */
+  const [plotHeight, setPlotHeight] = createSignal(Infinity);
+  /** The waterfall always keeps some height, also in a small window. */
+  const maxTrace = () => Math.max(0, Math.min(TRACE_MAX, Math.floor(plotHeight() - scaleHeight() - 100)));
+  const traceHeight = () => Math.min(settings.traceHeight, maxTrace());
+  const filter = () => settings.filters[settings.mode];
+
+  const params = (): DspParams => ({
+    offset: settings.dialHz - centre(),
+    mode: settings.mode,
+    ...filter(),
+    pitch: settings.cwPitch,
+    agcMs: AGC_MS[settings.agc],
+    manualDb: settings.manualGainDb,
+    // Perceived loudness is closer to the square of the slider position.
+    volume: muted() ? 0 : settings.volume ** 2 * 2,
+    squelchDbfs: settings.squelch <= SQUELCH_OFF ? -999 : settings.squelch,
+    autoBalance: settings.autoBalance,
+    eq: [...settings.eq],
+    blank: BLANKER[settings.blanker],
+    reductionDb: settings.reductionDb,
+    notch: settings.notch,
+    cwDecode: settings.cwDecode,
+  });
+
+  function setCentre(hz: number): void {
+    engine.stats[Stat.CentreHz] = hz;
+    setCentreSignal(hz);
+  }
+
+  function setView(mid: number, span: number): void {
+    const full = rate();
+    span = Math.min(full, Math.max(MIN_SPAN, span));
+    const room = (full - span) / 2;
+    setViewSignal({ mid: Math.max(-room, Math.min(room, mid)), span });
+  }
+
+  /** Zooms in by `factor`, or out below 1. The dial stays in place if it is in view. */
+  function zoom(factor: number): void {
+    const { mid, span } = view();
+    const next = Math.min(rate(), Math.max(MIN_SPAN, span / factor));
+    const dial = settings.dialHz - centre();
+    const anchor = Math.abs(dial - mid) <= span / 2 ? dial : mid;
+    setView(anchor + (mid - anchor) * (next / span), next);
+  }
+
+  /** Dial range that keeps the passband inside the usable band. */
+  function dialLimits(): [number, number] {
+    const half = rate() * 0.48;
+    const { lo, hi } = filter();
+    return [centre() - half - Math.min(lo, 0), centre() + half - Math.max(hi, 0)];
+  }
+
+  function tune(hz: number): void {
+    hz = Math.round(hz);
+    if (radio) hz = Math.max(TUNING_RANGE.min, Math.min(TUNING_RANGE.max, hz));
+    const [min, max] = dialLimits();
+    if (running() && (hz < min || hz > max)) {
+      if (!radio) hz = Math.max(Math.ceil(min), Math.min(Math.floor(max), hz));
+      else return retune(hz);
+    }
+    setSettings('dialHz', Math.max(0, hz));
+  }
+
+  /** Moves the hardware oscillator so that `hz` is on the radio's dial. */
+  function retune(hz = settings.dialHz): void {
+    radio?.setFrequency(hz);
+    radioHz = hz;
+    batch(() => {
+      setSettings('dialHz', hz);
+      // Bulk I/Q carries its own LO frequency, exact to the sample.
+      if (running()?.kind !== 'bulk') setCentre(hz - LO_OFFSET_HZ);
+    });
+  }
+
+  function onRadio(e: RadioEvent): void {
+    setRadioHeard(true);
+    if (e.type === 'gain') setSettings('gainDb', e.db);
+    if (e.type === 'route' && e.mode !== 'iq') setMessage('The radio was switched to demodulated audio. Set its MODE back to IQ.');
+    if (e.type === 'frequency' && e.hz !== radioHz) {
+      radioHz = e.hz;
+      batch(() => {
+        setSettings('dialHz', e.hz);
+        setCentre(e.hz - LO_OFFSET_HZ);
+      });
+    }
+  }
+
+  async function connectRadio(): Promise<void> {
+    if (radio || !navigator.serial) return;
+    const filter = { usbVendorId: PHASENT_USB.vendorId, usbProductId: PHASENT_USB.productId };
+    const known = (await navigator.serial.getPorts()).find((p) => {
+      const i = p.getInfo();
+      return i.usbVendorId === filter.usbVendorId && i.usbProductId === filter.usbProductId;
+    });
+    const port = known ?? (await navigator.serial.requestPort({ filters: [filter] }));
+    radioHz = undefined;
+    setRadioHeard(false);
+    radio = await Radio.open(port, onRadio, () => {
+      radio = undefined;
+      setRadioOn(false);
+      setMessage('Lost the serial connection to the radio.');
+    });
+    setRadioOn(true);
+    await radio.initialise();
+  }
+
+  async function start(kind: SourceKind, label: string, begin: () => Promise<number>, centreAt?: () => number): Promise<void> {
+    setBusy(true);
+    setMessage('');
+    try {
+      const newRate = await begin();
+      const at = centreAt?.();
+      batch(() => {
+        setRunning({ kind, label, rate: newRate });
+        if (at !== undefined) setCentre(at);
+        setView(0, newRate);
+        const [min, max] = dialLimits();
+        if (settings.dialHz < min || settings.dialHz > max) setSettings('dialHz', centre() + (at === undefined ? LO_OFFSET_HZ : 0));
+      });
+    } catch (e) {
+      setRunning(undefined);
+      if (!(e instanceof DOMException && e.name === 'NotFoundError' && kind === 'bulk')) setMessage(explain(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const demo = () => start('generator', 'Demo signals', () => engine.startGenerator(params(), settings.outputDevice), () => GENERATOR_CENTRE);
+
+  function openFile(file: File): Promise<void> {
+    lastFile = file;
+    let hz = centreFromName(file.name) ?? 0;
+    return start(
+      'file',
+      file.name,
+      async () => {
+        const info = await readWavInfo(file);
+        hz = info.centreHz ?? hz;
+        return engine.startFile(file, info, settings.swapIq, params(), settings.outputDevice);
+      },
+      () => hz,
+    );
+  }
+
+  async function connect(): Promise<void> {
+    let warning = '';
+    try {
+      // The serial prompt needs the click, so it comes first.
+      await connectRadio();
+    } catch (e) {
+      warning = e instanceof DOMException && e.name === 'NotFoundError'
+        ? 'Continuing without radio control: no serial port was chosen.'
+        : `Continuing without radio control: ${explain(e)}`;
+    }
+    const bulk = await engine.knownBulkDevice();
+    if (bulk) await start('bulk', 'Bulk USB', () => engine.startBulk(bulk, settings.swapIq, params(), settings.outputDevice));
+    else await start('audio', 'USB audio', () => engine.startUsbAudio(settings.swapIq, params(), settings.outputDevice));
+    if (warning && !message()) setMessage(warning);
+  }
+
+  const connectBulk = () =>
+    start('bulk', 'Bulk USB', async () =>
+      engine.startBulk(await engine.requestBulkDevice(), settings.swapIq, params(), settings.outputDevice));
+
+  async function stop(): Promise<void> {
+    await engine.stop();
+    const r = radio;
+    radio = undefined;
+    setRadioOn(false);
+    setRunning(undefined);
+    await r?.close();
+  }
+
+  function setMode(mode: Mode): void {
+    setSettings('mode', mode);
+  }
+
+  /** Moves one or both passband edges, kept within the mode's limits. */
+  function setFilter(lo: number, hi: number, moved: 'lo' | 'hi'): void {
+    const mode = settings.mode;
+    const m = EDGE_LIMIT[mode];
+    lo = Math.round(Math.max(-m, Math.min(m, lo)) / 10) * 10;
+    hi = Math.round(Math.max(-m, Math.min(m, hi)) / 10) * 10;
+    if (moved === 'lo') lo = Math.max(hi - maxWidth(mode), Math.min(lo, hi - MIN_WIDTH));
+    else hi = Math.min(lo + maxWidth(mode), Math.max(hi, lo + MIN_WIDTH));
+    setSettings('filters', mode, { lo, hi });
+  }
+
+  function addBookmark(name: string): void {
+    const { dialHz: hz, mode } = settings;
+    const b: Bookmark = { id: crypto.randomUUID(), name: name.trim().slice(0, 100) || `${(hz / 1000).toFixed(1)} ${MODE_NAMES[mode]}`, hz, mode, ...filter() };
+    setSettings('bookmarks', (all) => [...all, b].sort((x, y) => x.hz - y.hz));
+  }
+
+  function recall(b: Bookmark): void {
+    batch(() => {
+      setSettings('filters', b.mode, { lo: b.lo, hi: b.hi });
+      setMode(b.mode);
+      tune(b.hz);
+    });
+    setMessage(settings.dialHz === b.hz ? '' : `“${b.name}” is outside the received band, and the radio is not under the app’s control.`);
+  }
+
+  const removeBookmark = (id: string) => setSettings('bookmarks', (all) => all.filter((b) => b.id !== id));
+  const renameBookmark = (id: string, name: string) => {
+    if (name.trim()) setSettings('bookmarks', (b) => b.id === id, 'name', name.trim().slice(0, 100));
+  };
+
+  async function chooseFolder(): Promise<FileSystemDirectoryHandle | undefined> {
+    if (!window.showDirectoryPicker) {
+      setMessage('This browser cannot record to disk. Use Chrome, Edge or Chromium.');
+      return undefined;
+    }
+    try {
+      const dir = await window.showDirectoryPicker({ id: 'recordings', mode: 'readwrite', startIn: 'music' });
+      setFolder(dir);
+      return dir;
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) setMessage(explain(e));
+      return undefined;
+    }
+  }
+
+  async function record(what: RecordKind): Promise<void> {
+    const dir = folder() ?? (await chooseFolder());
+    // The source may have been stopped while the folder dialog was open.
+    if (!dir || !running() || recording()) return;
+    setRecorded('');
+    setMessage('');
+    setRecording({ what, seconds: 0, bytes: 0, lost: 0 });
+    engine.startRecording(what, dir, { rate: rate(), bits: settings.recordBits, dialHz: settings.dialHz, mode: settings.mode });
+  }
+
+  /** Adds a theme and selects it. */
+  function addTheme(t: Theme): void {
+    const id = `own-${crypto.randomUUID()}`;
+    batch(() => {
+      setSettings('customThemes', id, structuredClone(unwrap(t)));
+      setSettings('theme', id);
+    });
+  }
+
+  function editTheme(change: (t: Theme) => Theme): void {
+    if (!isPredefined(settings.theme)) setSettings('customThemes', settings.theme, change(structuredClone(unwrap(theme()))));
+  }
+
+  function removeTheme(): void {
+    const id = settings.theme;
+    if (isPredefined(id)) return;
+    batch(() => {
+      setSettings('theme', 'phasent');
+      // In a Solid store, undefined deletes the key.
+      setSettings('customThemes', id, undefined!);
+    });
+  }
+
+  function setGain(db: number): void {
+    setSettings('gainDb', db);
+    void radio?.setGain(db);
+  }
+
+  function setSwap(on: boolean): void {
+    setSettings('swapIq', on);
+    const kind = running()?.kind;
+    if (kind === 'file' && lastFile) void openFile(lastFile);
+    if (kind === 'audio' || kind === 'bulk') void connect();
+  }
+
+  function replaceSettings(next: Settings): void {
+    batch(() => {
+      const dial = next.dialHz;
+      setSettings(reconcile({ ...next, dialHz: settings.dialHz }));
+      tune(dial);
+    });
+    void engine.setOutput(next.outputDevice);
+  }
+
+  createEffect(() => engine.setParams(params()));
+  createEffect(() => {
+    const { mid, span } = view();
+    engine.setView(centre() + mid - span / 2, centre() + mid + span / 2);
+  });
+  createEffect(() => {
+    const t = theme();
+    applyTheme(t);
+    engine.setConfig({
+      fftSize: settings.fftSize,
+      rowsPerSecond: settings.rowsPerSecond,
+      autoRange: settings.autoRange,
+      min: settings.rangeMin,
+      max: settings.rangeMax,
+      averaging: settings.averaging,
+      peakHold: settings.peakHold,
+      traceHeight: traceHeight(),
+      scaleHeight: scaleHeight(),
+      gradient: gradientTexture(t.gradient),
+      waterfallBackground: rgb(t.gradient[0]).map((v) => v / 255) as [number, number, number],
+      background: rgb(t.ui.bg).map((v) => v / 255) as [number, number, number],
+      trace: rgb(t.trace).map((v) => v / 255) as [number, number, number],
+    });
+  });
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  createEffect(() => {
+    JSON.stringify(settings); // Subscribes to every value.
+    clearTimeout(timer);
+    timer = setTimeout(() => save(unwrap(settings)), 300);
+  });
+  addEventListener('pagehide', () => save(unwrap(settings)));
+  // A recording only becomes a file when it is closed.
+  addEventListener('beforeunload', (e) => recording() && e.preventDefault());
+
+  return {
+    settings, setSettings, running, busy, message, setMessage, radioOn, radioHeard, cwText, cwWpm, clearCwText: () => setCwText(''), muted, setMuted, centre, view, setView, zoom, engine,
+    recording, recorded, folder, chooseFolder, record, stopRecording: () => engine.stopRecording(),
+    addBookmark, recall, removeBookmark, renameBookmark, theme, addTheme, editTheme, removeTheme, scaleHeight, setPlotHeight, maxTrace, traceHeight,
+    rate, filter, tune, retune, setMode, setFilter, setGain, setSwap, replaceSettings, demo, openFile, connect, connectBulk, stop,
+    /** Tells the app what the dial shows when there is no serial link. */
+    setRadioDial: (hz: number) => batch(() => { setCentre(hz - LO_OFFSET_HZ); setSettings('dialHz', hz); }),
+  };
+}
+
+function explain(e: unknown): string {
+  if (e instanceof DOMException) {
+    if (e.name === 'NotAllowedError') return 'Access was not allowed. Allow it in the browser’s site settings and try again.';
+    if (e.name === 'NotFoundError') return 'No device was found or chosen.';
+    if (e.name === 'NotReadableError' || e.name === 'NetworkError' || e.name === 'InvalidStateError')
+      return 'The device could not be opened. Another program may be using it.';
+  }
+  return e instanceof Error ? e.message : String(e);
+}
+
+export type App = ReturnType<typeof createApp>;
+export const makeApp = (): App => createRoot(createApp);
