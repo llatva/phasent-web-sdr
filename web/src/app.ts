@@ -5,7 +5,7 @@ import { Engine } from './engine';
 import { LO_OFFSET_HZ, PHASENT_USB, Radio, TUNING_RANGE, type RadioEvent } from './radio/serial';
 import { AGC_MS, BLANKER, load, MIN_WIDTH, EDGE_LIMIT, maxWidth, save, TRACE_MAX, SQUELCH_OFF, type Bookmark, type Settings } from './settings/settings';
 import { applyTheme, findTheme, gradientTexture, isPredefined, rgb, type Theme } from './settings/themes';
-import { Stat, type DspParams, type Mode, type RecordKind } from './shared/types';
+import { Stat, type CwEvent, type DspParams, type Mode, type RecordKind } from './shared/types';
 import { MODE_NAMES } from './ui/format';
 import { GENERATOR_CENTRE } from './sources/generator';
 import { centreFromName, readWavInfo } from './sources/wav';
@@ -23,6 +23,9 @@ export interface Recording {
   bytes: number;
   lost: number;
 }
+
+/** Characters of decoded Morse kept. */
+const CW_KEEP = 20_000;
 
 function createApp() {
   const [settings, setSettings] = createStore<Settings>(load());
@@ -45,7 +48,11 @@ function createApp() {
   let radioHz: number | undefined;
   let lastFile: File | undefined;
 
+  const [cwText, setCwText] = createSignal('');
+  const [cwWpm, setCwWpm] = createSignal(0);
+
   const engine = new Engine({
+    onCw: (e) => onCw(e),
     onError: (text) => {
       setMessage(text);
       if (/disconnected|no longer connected|changed its sample rate/.test(text)) void stop();
@@ -67,6 +74,17 @@ function createApp() {
   });
 
   engine.stats[Stat.CentreHz] = centre();
+
+  /** Dial frequency of the last decoded text. */
+  let cwDial = 0;
+  function onCw(e: CwEvent): void {
+    setCwWpm(e.wpm);
+    if (!e.text) return;
+    // Another station starts a new line.
+    const moved = Math.abs(settings.dialHz - cwDial) > 100;
+    cwDial = settings.dialHz;
+    setCwText((old) => (old && moved && !old.endsWith('\n') ? `${old}\n` : old).concat(e.text).slice(-CW_KEEP));
+  }
 
   const rate = () => running()?.rate ?? 93_750;
   const theme = () => findTheme(settings.theme, settings.customThemes);
@@ -94,6 +112,7 @@ function createApp() {
     blank: BLANKER[settings.blanker],
     reductionDb: settings.reductionDb,
     notch: settings.notch,
+    cwDecode: settings.cwDecode,
   });
 
   function setCentre(hz: number): void {
@@ -376,7 +395,7 @@ function createApp() {
   addEventListener('beforeunload', (e) => recording() && e.preventDefault());
 
   return {
-    settings, setSettings, running, busy, message, setMessage, radioOn, radioHeard, muted, setMuted, centre, view, setView, engine,
+    settings, setSettings, running, busy, message, setMessage, radioOn, radioHeard, cwText, cwWpm, clearCwText: () => setCwText(''), muted, setMuted, centre, view, setView, engine,
     recording, recorded, folder, chooseFolder, record, stopRecording: () => engine.stopRecording(),
     addBookmark, recall, removeBookmark, renameBookmark, theme, addTheme, editTheme, removeTheme, scaleHeight, setPlotHeight, maxTrace, traceHeight,
     rate, filter, tune, retune, setMode, setFilter, setGain, setSwap, replaceSettings, demo, openFile, connect, connectBulk, stop,

@@ -138,6 +138,8 @@ Each block starts with a fixed header:
 10. Audio: high-pass and low-pass, 5-band parametric EQ, volume, limiter.
 11. Resample to the output device's rate.
 
+The Morse decoder branches off after the channel filter, so AGC, squelch and noise reduction do not affect it. It finds the tone nearest the dial, filters it to suit the sending speed, estimates that speed (5–60 WPM) from the timing and decides about 0.8 s behind the signal. `cargo test -p phasent-dsp cw::tests::table -- --ignored --nocapture` prints its error rates against noise and speed.
+
 Digital modes branch off after step 7, before AGC, noise reduction and EQ. Order: RTTY, PSK31, then FT8. FT8 runs in its own worker, needs an accurate computer clock, and needs a licence check if an existing decoder is used.
 
 Broadcast FM is out of scope: its roughly 200 kHz channel is wider than the receiver's 93.75 kHz.

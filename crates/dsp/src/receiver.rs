@@ -8,6 +8,7 @@
 use crate::{
     agc::Agc,
     blanker::Blanker,
+    cw::CwDecoder,
     denoise::Denoiser,
     eq::Eq,
     fir::{ChannelFilter, Decimator},
@@ -94,6 +95,10 @@ impl Pll {
     }
 }
 
+/// The Morse decoder takes every fourth sample of the CW channel: its filter
+/// has already removed everything beyond 1 kHz.
+const CW_STEP: u32 = 4;
+
 /// Everything that depends on the intermediate rate.
 struct Channel {
     rate: f64,
@@ -137,6 +142,10 @@ pub struct Receiver {
     open: bool,
     hang: u32,
     gate: f32,
+    cw: Option<CwDecoder>,
+    cw_phase: u32,
+    /// Passband centre in the I/Q stream that the decoder last saw.
+    cw_centre: f64,
 }
 
 impl Channel {
@@ -190,6 +199,9 @@ impl Receiver {
             open: true,
             hang: 0,
             gate: 1.0,
+            cw: None,
+            cw_phase: 0,
+            cw_centre: 0.0,
         };
         r.apply_channel();
         r
@@ -223,6 +235,14 @@ impl Receiver {
         self.osc.set_freq(-(self.offset + centre), self.rate);
         let beat = if self.mode == Mode::Cw { self.pitch } else { 0.0 };
         self.ch.back.set_freq(centre + beat, self.ch.rate);
+        if let Some(cw) = &mut self.cw {
+            cw.set_range(self.lo - centre, self.hi - centre, -centre);
+            let moved = self.offset + centre - self.cw_centre;
+            if moved != 0.0 {
+                cw.shift(moved);
+                self.cw_centre = self.offset + centre;
+            }
+        }
     }
 
     /// Dial frequency relative to the centre of the I/Q stream.
@@ -247,6 +267,24 @@ impl Receiver {
             self.apply_osc();
             self.apply_noise();
         }
+    }
+
+    /// Turns the Morse decoder on or off. It works in CW mode only.
+    pub fn set_cw_decoder(&mut self, on: bool) {
+        let on = on && self.mode == Mode::Cw;
+        if on != self.cw.is_some() {
+            self.cw = on.then(|| CwDecoder::new(self.ch.rate / CW_STEP as f64));
+            self.cw_centre = self.offset + (self.lo + self.hi) / 2.0;
+            self.apply_osc();
+        }
+    }
+
+    pub fn take_cw_text(&mut self) -> String {
+        self.cw.as_mut().map(CwDecoder::take_text).unwrap_or_default()
+    }
+
+    pub fn cw_wpm(&self) -> f32 {
+        self.cw.as_ref().map_or(0.0, CwDecoder::wpm)
     }
 
     /// `blank`: noise blanker threshold as a multiple of the average, 0 = off.
@@ -316,6 +354,13 @@ impl Receiver {
             let (i, q) = self.osc.mix(i, q);
             let Some((i, q)) = ch.decim.push(i, q) else { continue };
             let (i, q) = ch.filter.process(i, q);
+            if let Some(cw) = &mut self.cw {
+                self.cw_phase += 1;
+                if self.cw_phase >= CW_STEP {
+                    self.cw_phase = 0;
+                    cw.push(i, q);
+                }
+            }
             let p = i * i + q * q;
             self.power += fast * (p - self.power);
             let ballistics = if self.power > self.smeter { rise } else { fall };
@@ -458,6 +503,30 @@ mod tests {
         assert!((db(amp(&a, 650.0)) + 20.0).abs() < 0.3);
         let b = run(&mut rx, FS, 2.0, |t| cis(-4800.0, t, 0.1));
         assert!(db(amp(&b, 850.0)) < -90.0);
+    }
+
+    #[test]
+    fn cw_is_decoded_to_text() {
+        // SOS at 20 words per minute, 60 ms per dot.
+        let keys = "10101000111011101110001010100000000000";
+        for fs in [FS, 48000.0] {
+            let mut rx = Receiver::new(fs, OUT);
+            rx.set_offset(7000.0);
+            // Neither the squelch nor an uneven passband may matter.
+            rx.set_squelch(-10.0);
+            rx.set_mode(Mode::Cw, -100.0, 300.0, 700.0);
+            rx.set_cw_decoder(true);
+            run(&mut rx, fs, 9.0, |t| {
+                let k = ((t - 1.0) / 0.06).floor();
+                let down = k >= 0.0 && k < 114.0 && keys.as_bytes()[k as usize % 38] == b'1';
+                cis(7040.0, t, if down { 0.001 } else { 0.0 })
+            });
+            assert!(rx.cw_wpm() == 0.0 || (rx.cw_wpm() - 20.0).abs() < 1.0);
+            assert_eq!(rx.take_cw_text().trim(), "SOS SOS SOS", "{fs}");
+            rx.set_mode(Mode::Usb, 200.0, 2800.0, 700.0);
+            rx.set_cw_decoder(true);
+            assert!(rx.cw.is_none());
+        }
     }
 
     #[test]

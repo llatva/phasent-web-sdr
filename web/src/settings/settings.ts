@@ -30,6 +30,7 @@ export interface Settings {
   /** Passband edges relative to the dial, for each mode. */
   filters: Record<Mode, { lo: number; hi: number }>;
   cwPitch: number;
+  cwDecode: boolean;
   agc: AgcSpeed;
   manualGainDb: number;
   volume: number;
@@ -89,6 +90,7 @@ export const DEFAULTS: Settings = {
     nfm: { lo: -6000, hi: 6000 },
   },
   cwPitch: 700,
+  cwDecode: true,
   agc: 'medium',
   manualGainDb: 40,
   volume: 0.5,
@@ -169,6 +171,7 @@ const CHECKS: { [K in keyof Settings]: Check<Settings[K]> } = {
   step: oneOf(STEPS),
   filters,
   cwPitch: num(300, 1200),
+  cwDecode: bool,
   agc: oneOf(Object.keys(AGC_MS) as AgcSpeed[]),
   manualGainDb: num(0, 100),
   volume: num(0, 1),

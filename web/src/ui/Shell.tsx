@@ -1,6 +1,7 @@
 import { createSignal, For, onCleanup, Show } from 'solid-js';
 import type { App } from '../app';
 import { MODES, Stat } from '../shared/types';
+import { CwText } from './CwText';
 import { Dial } from './Dial';
 import { formatTime, MODE_NAMES, sUnits } from './format';
 import { ReceiverPanel, ViewPanel } from './Panel';
@@ -88,7 +89,12 @@ export function Shell(props: { app: App }) {
         <Show when={!app.running()}>
           <Start app={app} />
         </Show>
-        <Notices app={app} />
+        <div class="bottom">
+          <Notices app={app} />
+          <Show when={app.running() && app.settings.mode === 'cw' && app.settings.cwDecode}>
+            <CwText app={app} />
+          </Show>
+        </div>
       </main>
       <Splitter app={app} side="left" />
       <Splitter app={app} side="right" />

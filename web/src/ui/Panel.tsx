@@ -27,7 +27,12 @@ export function ReceiverPanel(props: { app: App }) {
           <Slider label="Pitch" min={300} max={1200} step={10} value={s.cwPitch} text={`${s.cwPitch} Hz`} reset={DEFAULTS.cwPitch}
             onInput={(v) => set('cwPitch', v)} />
         </Show>
-        <button onClick={() => set('filters', s.mode, { ...DEFAULTS.filters[s.mode] })}>Reset filter</button>
+        <div class="row">
+          <button onClick={() => set('filters', s.mode, { ...DEFAULTS.filters[s.mode] })}>Reset filter</button>
+          <Show when={s.mode === 'cw'}>
+            <Check label="Decode Morse" checked={s.cwDecode} onChange={(v) => set('cwDecode', v)} />
+          </Show>
+        </div>
       </Section>
 
       <Section app={props.app} title="Audio">

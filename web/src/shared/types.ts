@@ -42,12 +42,20 @@ export interface DspParams {
   /** Noise reduction in dB, 0 = off. */
   reductionDb: number;
   notch: boolean;
+  /** Decode Morse to text; only works in CW. */
+  cwDecode: boolean;
 }
 
 export type DspMessage =
   | { type: 'start'; module: WebAssembly.Module; iq: Ring; audio: Ring; stats: SharedArrayBuffer; rate: number; outRate: number; params: DspParams }
   | { type: 'params'; params: DspParams }
   | { type: 'stop' };
+
+/** DSP worker to main thread: newly decoded Morse, and the speed or 0. */
+export interface CwEvent {
+  text: string;
+  wpm: number;
+}
 
 export interface RenderConfig {
   fftSize: number;

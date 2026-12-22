@@ -2,7 +2,7 @@
 import { PHASENT_USB } from './radio/serial';
 import { compileDsp } from './shared/dsp-module';
 import { createRing } from './shared/ring';
-import { Stat, type DspMessage, type DspParams, type Mode, type RecordEvent, type RecordKind, type RecordMessage, type RenderConfig, type RenderMessage, type SourceEvent, type SourceMessage, type WavInfo } from './shared/types';
+import { Stat, type CwEvent, type DspMessage, type DspParams, type Mode, type RecordEvent, type RecordKind, type RecordMessage, type RenderConfig, type RenderMessage, type SourceEvent, type SourceMessage, type WavInfo } from './shared/types';
 import { GENERATOR_RATE } from './sources/generator';
 import captureUrl from './worklets/capture.ts?worker&url';
 import playbackUrl from './worklets/playback.ts?worker&url';
@@ -14,6 +14,7 @@ export interface EngineEvents {
   onError(message: string): void;
   onCentre(hz: number): void;
   onRecord(e: RecordEvent): void;
+  onCw(e: CwEvent): void;
 }
 
 const bulkInterface = (d: USBDevice) =>
@@ -40,6 +41,7 @@ export class Engine {
       if (e.data.type === 'error') events.onError(e.data.message);
       else events.onCentre(e.data.hz);
     };
+    this.dsp.onmessage = (e: MessageEvent<CwEvent>) => events.onCw(e.data);
     this.render.onmessage = (e: MessageEvent<{ message: string }>) => events.onError(e.data.message);
     this.recorder.onmessage = (e: MessageEvent<RecordEvent>) => {
       if (e.data.type !== 'progress') {

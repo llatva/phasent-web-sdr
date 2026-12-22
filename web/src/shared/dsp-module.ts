@@ -19,6 +19,10 @@ export interface DspExports {
   rx_set_trim(trim: number): void;
   rx_level(): number;
   rx_flags(): number;
+  rx_set_cw_decoder(on: number): void;
+  rx_cw_text(): number;
+  rx_cw_text_ptr(): number;
+  rx_cw_wpm(): number;
   spec_init(n: number): void;
   spec_feed(frames: number): void;
   spec_compute(avg: number, decay: number): void;

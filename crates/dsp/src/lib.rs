@@ -4,6 +4,7 @@
 
 pub mod agc;
 pub mod blanker;
+pub mod cw;
 pub mod denoise;
 pub mod eq;
 pub mod fir;

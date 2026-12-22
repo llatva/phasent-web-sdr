@@ -1,6 +1,6 @@
 import { instantiateDsp, type DspExports } from '../shared/dsp-module';
 import { RingReader, RingWriter } from '../shared/ring';
-import { MODES, Stat, type DspMessage, type DspParams } from '../shared/types';
+import { MODES, Stat, type CwEvent, type DspMessage, type DspParams } from '../shared/types';
 
 /** Frames per DSP call: about 5 ms at 93.75 kHz. */
 const BLOCK = 512;
@@ -13,6 +13,7 @@ let generation = 0;
 function apply(d: DspExports, p: DspParams): void {
   d.rx_set_mode(MODES.indexOf(p.mode), p.lo, p.hi, p.pitch);
   d.rx_set_offset(p.offset);
+  d.rx_set_cw_decoder(p.cwDecode ? 1 : 0);
   d.rx_set_agc(p.agcMs, p.manualDb);
   d.rx_set_volume(p.volume);
   d.rx_set_squelch(p.squelchDbfs);
@@ -47,19 +48,34 @@ self.onmessage = async (ev: MessageEvent<DspMessage>) => {
   let busy = 0;
   let since = performance.now();
 
+  /** Growing WASM memory detaches earlier views. */
+  const views = () => {
+    if (input.buffer === d.memory.buffer) return;
+    input = new Float32Array(d.memory.buffer, d.input_ptr(), BLOCK * 2);
+    output = new Float32Array(d.memory.buffer, d.audio_ptr(), 32768);
+  };
+  let wpm = 0;
+  const decoder = new TextDecoder();
+  const reportCw = () => {
+    const n = d.rx_cw_text();
+    const now = Math.round(d.rx_cw_wpm());
+    if (!n && now === wpm) return;
+    wpm = now;
+    const text = decoder.decode(new Uint8Array(d.memory.buffer, d.rx_cw_text_ptr(), n));
+    self.postMessage({ text, wpm } satisfies CwEvent);
+  };
+  self.postMessage({ text: '', wpm } satisfies CwEvent);
+
   while (mine === generation) {
     if (iq.available() < BLOCK) {
       await iq.wait(50);
       continue;
     }
-    if (input.buffer !== d.memory.buffer) {
-      // Changing mode can grow WASM memory, which detaches earlier views.
-      input = new Float32Array(d.memory.buffer, d.input_ptr(), BLOCK * 2);
-      output = new Float32Array(d.memory.buffer, d.audio_ptr(), 32768);
-    }
+    views(); // A mode change may have allocated.
     const t0 = performance.now();
     iq.read(input, BLOCK);
     const n = d.rx_process(BLOCK);
+    views(); // So may the Morse decoder.
     audio.write(output, n);
 
     // Follow the sound card's clock: a fuller queue means slightly less output.
@@ -70,6 +86,7 @@ self.onmessage = async (ev: MessageEvent<DspMessage>) => {
     drift = Math.max(-0.002, Math.min(0.002, drift + (error * 6.7e-5 * BLOCK) / m.rate));
     const trim = 1 + error * 0.004 + drift;
     d.rx_set_trim(trim);
+    reportCw();
 
     const t1 = performance.now();
     busy += t1 - t0;

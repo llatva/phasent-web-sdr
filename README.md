@@ -27,6 +27,7 @@ On Linux, your user needs access to the serial port (usually the `dialout` group
 | Resize the panels or the spectrum | Drag the border; all the way to the edge hides it, double-click resets it |
 | Bookmark | `B`, or **Bookmarks** on the left; click its label in the spectrum to return |
 | Reduce noise | **Noise** on the left: noise reduction for hiss, blanker for clicks, notch for whistles |
+| Read Morse | Choose CW and tune to a signal; the text appears at the bottom of the waterfall. Turn it off with **Decode Morse** under **Filter** |
 | Record | **Record** on the left, I/Q or audio, into a folder you choose |
 | Make a theme | **Theme** on the right, then **Customise** |
 

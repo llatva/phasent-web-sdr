@@ -383,6 +383,31 @@ test('both panels fit without scrolling, collapse separately and are remembered'
   await expect(right).toHaveCount(0);
 });
 
+test('decodes Morse to text above the status row', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await demo(page);
+  const cw = page.getByRole('region', { name: 'Decoded Morse' });
+  await expect(cw).toHaveCount(0);
+  await page.evaluate((hz) => {
+    phasent.setMode('cw');
+    phasent.tune(hz);
+  }, CENTRE + SIGNALS.cw + 30);
+  await expect(cw).toContainText('Listening for Morse');
+  await expect(cw).toContainText('CQ CQ DE PHASENT', { timeout: 20_000 });
+  await expect(cw).toContainText('20 WPM');
+  const [box, status] = [(await cw.boundingBox())!, (await page.getByRole('contentinfo').boundingBox())!];
+  expect(box.y + box.height).toBe(status.y);
+  await page.screenshot({ path: 'test-results/cw.png' });
+
+  await cw.getByRole('button', { name: 'Copy' }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('CQ CQ DE PHASENT');
+  await cw.getByRole('button', { name: 'Clear' }).click();
+  await expect(cw).not.toContainText('PHASENT');
+
+  await page.getByLabel('Decode Morse').uncheck();
+  await expect(cw).toHaveCount(0);
+});
+
 test('panels and spectrum are resized by dragging, snap closed and are remembered', async ({ page }) => {
   await demo(page);
   const box = async (sel: string) => (await page.locator(sel).boundingBox())!;

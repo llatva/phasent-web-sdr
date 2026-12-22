@@ -14,6 +14,8 @@ const MAX_AUDIO: usize = 32768;
 
 static mut INPUT: [f32; 2 * MAX_FRAMES] = [0.0; 2 * MAX_FRAMES];
 static mut AUDIO: [f32; MAX_AUDIO] = [0.0; MAX_AUDIO];
+/// Decoded Morse, UTF-8. A block yields a few characters at most.
+static mut TEXT: [u8; 1024] = [0; 1024];
 static mut RX: Option<Receiver> = None;
 static mut SPEC: Option<Spectrum> = None;
 
@@ -108,6 +110,35 @@ pub extern "C" fn rx_level() -> f32 {
 #[no_mangle]
 pub extern "C" fn rx_flags() -> u32 {
     rx().squelch_open() as u32 | (rx().sam_locked() as u32) << 1
+}
+
+#[no_mangle]
+pub extern "C" fn rx_set_cw_decoder(on: u32) {
+    rx().set_cw_decoder(on != 0)
+}
+
+/// Moves newly decoded text to `rx_cw_text_ptr` and returns its length in bytes.
+#[no_mangle]
+pub extern "C" fn rx_cw_text() -> usize {
+    let text = rx().take_cw_text();
+    let to = unsafe { &mut *addr_of_mut!(TEXT) };
+    let mut n = text.len().min(to.len());
+    while !text.is_char_boundary(n) {
+        n -= 1;
+    }
+    to[..n].copy_from_slice(&text.as_bytes()[..n]);
+    n
+}
+
+#[no_mangle]
+pub extern "C" fn rx_cw_text_ptr() -> *const u8 {
+    addr_of_mut!(TEXT) as *const u8
+}
+
+/// Words per minute; 0 without a signal.
+#[no_mangle]
+pub extern "C" fn rx_cw_wpm() -> f32 {
+    rx().cw_wpm()
 }
 
 #[no_mangle]
