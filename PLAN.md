@@ -1,6 +1,6 @@
 # PhasentRX Web SDR: plan
 
-A browser-based SDR receiver for the PhasentRX. It reads I/Q over USB, shows a large WebGL waterfall, and demodulates in WebAssembly. There is no backend: all processing happens in the user's browser.
+A browser-based SDR receiver for the PhasentRX, which also works with other receivers that deliver I/Q to a sound card. It reads I/Q over USB, shows a large WebGL waterfall, and demodulates in WebAssembly. There is no backend: all processing happens in the user's browser.
 
 ## Status (2026-12-22)
 
@@ -12,6 +12,7 @@ A browser-based SDR receiver for the PhasentRX. It reads I/Q over USB, shows a l
 | W4 SSB, CW, AM, filters, AGC, audio | Done, except the one-hour on-air test |
 | W5 | Done: synchronous AM, narrow FM, EQ, noise blanker, noise reduction, automatic notch |
 | W6 | Done: settings files, eleven themes with editor, bookmarks, band markers, I/Q and audio recording |
+| Other I/Q receivers | Done: any stereo audio input, tuned by hand or with `FA` CAT commands. Tested with simulated radios only |
 | W7, W8 | Not started |
 | F1–F3 (firmware) | Not started. F1 blocks useful reception: half of the samples are missing |
 

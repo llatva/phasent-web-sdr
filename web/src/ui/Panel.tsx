@@ -3,6 +3,7 @@ import type { App } from '../app';
 import { DEFAULTS, EDGE_LIMIT, FFT_SIZES, fromJson, SQUELCH_OFF, STEPS, toJson, type AgcSpeed, type BlankerLevel } from '../settings/settings';
 import { Bookmarks } from './Bookmarks';
 import { Check, download, FileButton, Section, Select, Slider } from './controls';
+import { RadioSetup } from './RadioSetup';
 import { RecordSection } from './RecordSection';
 import { ThemeSection } from './ThemeSection';
 import { Stat } from '../shared/types';
@@ -69,10 +70,12 @@ export function ReceiverPanel(props: { app: App }) {
       </Section>
 
       <Section app={props.app} title="Radio">
+        <RadioSetup app={app} />
         <Select label="Tuning step" value={s.step} onChange={(v) => set('step', v)}
           options={STEPS.map((n) => [n, n < 1000 ? `${n} Hz` : `${n / 1000} kHz`] as const)} />
         <Show when={app.radioOn()}
           fallback={
+            <Show when={!app.custom()}>
             <label class="select">
               <span>Radio’s dial (kHz)</span>
               <input inputMode="decimal" placeholder="e.g. 14100" title="Without serial control, enter what the radio shows"
@@ -81,8 +84,11 @@ export function ReceiverPanel(props: { app: App }) {
                   if (hz) app.setRadioDial(hz);
                 }} />
             </label>
+            </Show>
           }>
-          <Slider label="ADC gain" min={0} max={24} step={3} value={s.gainDb} text={`${s.gainDb} dB`} onInput={app.setGain} />
+          <Show when={!app.custom()}>
+            <Slider label="ADC gain" min={0} max={24} step={3} value={s.gainDb} text={`${s.gainDb} dB`} onInput={app.setGain} />
+          </Show>
           <button onClick={() => app.retune()}>Centre the radio here</button>
         </Show>
         <Slider label="S-meter calibration" min={-150} max={150} value={s.smeterOffset} text={`${s.smeterOffset} dB`} reset={0}

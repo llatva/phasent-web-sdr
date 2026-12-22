@@ -3,10 +3,11 @@ import { batch, createEffect, createRoot, createSignal } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
 import { Engine } from './engine';
 import { LO_OFFSET_HZ, PHASENT_USB, Radio, TUNING_RANGE, type RadioEvent } from './radio/serial';
-import { AGC_MS, BLANKER, load, MIN_WIDTH, EDGE_LIMIT, maxWidth, save, TRACE_MAX, SQUELCH_OFF, type Bookmark, type Settings } from './settings/settings';
+import { AGC_MS, BLANKER, load, MIN_WIDTH, EDGE_LIMIT, maxWidth, save, TRACE_MAX, SQUELCH_OFF, type Bookmark, type RadioKind, type Settings } from './settings/settings';
 import { applyTheme, findTheme, gradientTexture, isPredefined, rgb, type Theme } from './settings/themes';
 import { Stat, type CwEvent, type DspParams, type Mode, type RecordKind } from './shared/types';
 import { MODE_NAMES } from './ui/format';
+import { PHASENT_INPUT, type AudioInput } from './sources/audio-input';
 import { GENERATOR_CENTRE } from './sources/generator';
 import { centreFromName, readWavInfo } from './sources/wav';
 
@@ -42,12 +43,20 @@ function createApp() {
   /** Result of the last recording. */
   const [recorded, setRecorded] = createSignal('');
   const [folder, setFolder] = createSignal<FileSystemDirectoryHandle>();
-  const [centre, setCentreSignal] = createSignal(settings.dialHz - LO_OFFSET_HZ);
+  const custom = () => settings.radio === 'custom';
+  /** The centre of the I/Q signal is set by hand and does not follow the dial. */
+  const fixed = () => custom() && settings.customControl === 'none';
+  /** Dial minus local oscillator of the radio. */
+  const loOffset = () => (!custom() ? LO_OFFSET_HZ : fixed() ? 0 : settings.customOffsetHz);
+  const radioCentre = (dial: number) => (fixed() ? settings.customCentreHz : dial - loOffset());
+  const [centre, setCentreSignal] = createSignal(radioCentre(settings.dialHz));
   /** Visible part of the band, relative to its centre. */
   const [view, setViewSignal] = createSignal({ mid: 0, span: 93_750 });
 
   let radio: Radio | undefined;
   let radioHz: number | undefined;
+  /** Serial port chosen for a custom radio in this session. */
+  let customPort: SerialPort | undefined;
   let lastFile: File | undefined;
 
   const [cwText, setCwText] = createSignal('');
@@ -147,7 +156,7 @@ function createApp() {
 
   function tune(hz: number): void {
     hz = Math.round(hz);
-    if (radio) hz = Math.max(TUNING_RANGE.min, Math.min(TUNING_RANGE.max, hz));
+    if (radio && !custom()) hz = Math.max(TUNING_RANGE.min, Math.min(TUNING_RANGE.max, hz));
     const [min, max] = dialLimits();
     if (running() && (hz < min || hz > max)) {
       if (!radio) hz = Math.max(Math.ceil(min), Math.min(Math.floor(max), hz));
@@ -163,7 +172,7 @@ function createApp() {
     batch(() => {
       setSettings('dialHz', hz);
       // Bulk I/Q carries its own LO frequency, exact to the sample.
-      if (running()?.kind !== 'bulk') setCentre(hz - LO_OFFSET_HZ);
+      if (running()?.kind !== 'bulk') setCentre(radioCentre(hz));
     });
   }
 
@@ -175,26 +184,86 @@ function createApp() {
       radioHz = e.hz;
       batch(() => {
         setSettings('dialHz', e.hz);
-        setCentre(e.hz - LO_OFFSET_HZ);
+        setCentre(radioCentre(e.hz));
       });
     }
   }
 
+  const isPhasentPort = (p: SerialPort) => {
+    const i = p.getInfo();
+    return i.usbVendorId === PHASENT_USB.vendorId && i.usbProductId === PHASENT_USB.productId;
+  };
+
+  async function findPort(): Promise<SerialPort> {
+    const known = await navigator.serial.getPorts();
+    if (!custom())
+      return known.find(isPhasentPort) ?? navigator.serial.requestPort({ filters: [{ usbVendorId: PHASENT_USB.vendorId, usbProductId: PHASENT_USB.productId }] });
+    if (customPort) return customPort;
+    const others = known.filter((p) => !isPhasentPort(p));
+    // With several approved ports only the user knows which one it is.
+    return (customPort = others.length === 1 ? others[0] : await navigator.serial.requestPort());
+  }
+
+  async function choosePort(): Promise<void> {
+    if (!navigator.serial) {
+      setMessage('This browser has no serial port access. Use Chrome, Edge or Chromium.');
+      return;
+    }
+    try {
+      customPort = await navigator.serial.requestPort();
+    } catch {
+      return; // Closed without choosing.
+    }
+    await reconnect();
+  }
+
+  /** Applies changed connection settings to a radio in use. */
+  async function reconnect(): Promise<void> {
+    if (running()?.kind !== 'audio') return;
+    await stop();
+    await connect();
+  }
+
+  async function setRadioKind(kind: RadioKind): Promise<void> {
+    if (running()?.kind === 'audio' || running()?.kind === 'bulk') await stop();
+    setMessage('');
+    setSettings('radio', kind);
+    if (!running()) setCentre(radioCentre(settings.dialHz));
+  }
+
+  async function setCustom(change: Partial<Settings>): Promise<void> {
+    setSettings(change);
+    if (!running()) setCentre(radioCentre(settings.dialHz));
+    await reconnect();
+  }
+
+  /** Moves the scale, and with it the dial, which stays on the same signal. */
+  function setCustomCentre(hz: number): void {
+    const moved = hz - settings.customCentreHz;
+    batch(() => {
+      setSettings('customCentreHz', hz);
+      if (!running()) setCentre(hz);
+      if (running()?.kind !== 'audio') return;
+      setCentre(hz);
+      setSettings('dialHz', (dial) => Math.max(0, dial + moved));
+    });
+  }
+
+  function setCustomOffset(hz: number): void {
+    setSettings('customOffsetHz', hz);
+    if (running()?.kind === 'audio' || !running()) setCentre(radioCentre(radioHz ?? settings.dialHz));
+  }
+
   async function connectRadio(): Promise<void> {
     if (radio || !navigator.serial) return;
-    const filter = { usbVendorId: PHASENT_USB.vendorId, usbProductId: PHASENT_USB.productId };
-    const known = (await navigator.serial.getPorts()).find((p) => {
-      const i = p.getInfo();
-      return i.usbVendorId === filter.usbVendorId && i.usbProductId === filter.usbProductId;
-    });
-    const port = known ?? (await navigator.serial.requestPort({ filters: [filter] }));
     radioHz = undefined;
+    const port = await findPort();
     setRadioHeard(false);
     radio = await Radio.open(port, onRadio, () => {
       radio = undefined;
       setRadioOn(false);
       setMessage('Lost the serial connection to the radio.');
-    });
+    }, custom() ? 'cat' : 'phasent', custom() ? settings.customBaud : undefined);
     setRadioOn(true);
     await radio.initialise();
   }
@@ -210,7 +279,7 @@ function createApp() {
         if (at !== undefined) setCentre(at);
         setView(0, newRate);
         const [min, max] = dialLimits();
-        if (settings.dialHz < min || settings.dialHz > max) setSettings('dialHz', centre() + (at === undefined ? LO_OFFSET_HZ : 0));
+        if (settings.dialHz < min || settings.dialHz > max) setSettings('dialHz', centre() + (at === undefined ? loOffset() : 0));
       });
     } catch (e) {
       setRunning(undefined);
@@ -238,18 +307,30 @@ function createApp() {
   }
 
   async function connect(): Promise<void> {
+    if (custom() && !settings.customInput) {
+      setMessage('Choose the I/Q input of your radio first.');
+      return;
+    }
     let warning = '';
     try {
       // The serial prompt needs the click, so it comes first.
-      await connectRadio();
+      if (!fixed()) await connectRadio();
     } catch (e) {
       warning = e instanceof DOMException && e.name === 'NotFoundError'
         ? 'Continuing without radio control: no serial port was chosen.'
         : `Continuing without radio control: ${explain(e)}`;
     }
+    if (custom()) {
+      const name = settings.customInput;
+      const input: AudioInput = { name: `“${name}”`, matches: (label) => label === name, rate: settings.customRate, zerosAreLoss: false };
+      await start('audio', 'Sound card', () => engine.startAudio(input, settings.swapIq, params(), settings.outputDevice),
+        radioHz === undefined || fixed() ? () => radioCentre(settings.dialHz) : undefined);
+      if (warning && !message()) setMessage(warning);
+      return;
+    }
     const bulk = await engine.knownBulkDevice();
     if (bulk) await start('bulk', 'Bulk USB', () => engine.startBulk(bulk, settings.swapIq, params(), settings.outputDevice));
-    else await start('audio', 'USB audio', () => engine.startUsbAudio(settings.swapIq, params(), settings.outputDevice));
+    else await start('audio', 'USB audio', () => engine.startAudio(PHASENT_INPUT, settings.swapIq, params(), settings.outputDevice));
     if (warning && !message()) setMessage(warning);
   }
 
@@ -409,9 +490,9 @@ function createApp() {
     settings, setSettings, running, busy, message, setMessage, radioOn, radioHeard, cwText, cwWpm, clearCwText: () => setCwText(''), muted, setMuted, centre, view, setView, zoom, engine,
     recording, recorded, folder, chooseFolder, record, stopRecording: () => engine.stopRecording(),
     addBookmark, recall, removeBookmark, renameBookmark, theme, addTheme, editTheme, removeTheme, scaleHeight, setPlotHeight, maxTrace, traceHeight,
-    rate, filter, tune, retune, setMode, setFilter, setGain, setSwap, replaceSettings, demo, openFile, connect, connectBulk, stop,
+    rate, filter, tune, retune, setMode, setFilter, setGain, setSwap, replaceSettings, setRadioKind, setCustom, setCustomCentre, setCustomOffset, choosePort, custom, fixed, demo, openFile, connect, connectBulk, stop,
     /** Tells the app what the dial shows when there is no serial link. */
-    setRadioDial: (hz: number) => batch(() => { setCentre(hz - LO_OFFSET_HZ); setSettings('dialHz', hz); }),
+    setRadioDial: (hz: number) => batch(() => { setCentre(radioCentre(hz)); setSettings('dialHz', hz); }),
   };
 }
 

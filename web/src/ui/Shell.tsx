@@ -5,6 +5,7 @@ import { CwText } from './CwText';
 import { Dial } from './Dial';
 import { formatTime, MODE_NAMES, sUnits } from './format';
 import { ReceiverPanel, ViewPanel } from './Panel';
+import { RadioSetup } from './RadioSetup';
 import { Splitter } from './Splitter';
 import { StatusBar } from './StatusBar';
 import { Waterfall } from './Waterfall';
@@ -132,7 +133,7 @@ function SMeter(props: { app: App }) {
   const timer = setInterval(() => {
     const st = props.app.engine.stats;
     const { smeterOffset, gainDb } = props.app.settings;
-    setV({ dbm: props.app.running() ? st[Stat.LevelDbfs] + smeterOffset - gainDb : -200, flags: st[Stat.Flags] });
+    setV({ dbm: props.app.running() ? st[Stat.LevelDbfs] + smeterOffset - (props.app.custom() ? 0 : gainDb) : -200, flags: st[Stat.Flags] });
   }, 80);
   onCleanup(() => clearInterval(timer));
   // S0 to S9 takes 60 % of the bar, S9+60 the rest.
@@ -157,13 +158,16 @@ function Start(props: { app: App }) {
   let picker!: HTMLInputElement;
   return (
     <div class="start">
+      <div class="section setup">
+        <RadioSetup app={props.app} />
+      </div>
       <button class="primary" disabled={props.app.busy()} onClick={() => void props.app.connect()}>
-        {props.app.busy() ? 'Connecting…' : 'Connect PhasentRX'}
+        {props.app.busy() ? 'Connecting…' : props.app.custom() ? 'Connect radio' : 'Connect PhasentRX'}
       </button>
       <div class="row">
         <button disabled={props.app.busy()} onClick={() => void props.app.demo()}>Demo signals</button>
         <button disabled={props.app.busy()} onClick={() => picker.click()}>Open I/Q recording…</button>
-        <Show when={navigator.usb}>
+        <Show when={navigator.usb && !props.app.custom()}>
           <button disabled={props.app.busy()} title="Needs firmware with the bulk I/Q interface" onClick={() => void props.app.connectBulk()}>
             Bulk USB…
           </button>
@@ -199,7 +203,10 @@ function Notices(props: { app: App }) {
           Only {Math.round(short() * 100)} % of the samples arrive from the radio, so reception is distorted. This needs a firmware fix (PLAN.md, section 1).
         </p>
       </Show>
-      <Show when={props.app.running()?.kind === 'audio' && props.app.rate() < 90_000}>
+      <Show when={props.app.running()?.kind === 'audio' && props.app.custom() && props.app.rate() < props.app.settings.customRate}>
+        <p class="quiet">The browser delivers {props.app.rate() / 1000} kHz instead of {props.app.settings.customRate / 1000} kHz, so less of the band is visible.</p>
+      </Show>
+      <Show when={props.app.running()?.kind === 'audio' && !props.app.custom() && props.app.rate() < 90_000}>
         <p class="quiet">The browser limits USB audio to {props.app.rate() / 1000} kHz, about half of the receiver’s bandwidth.</p>
       </Show>
     </div>

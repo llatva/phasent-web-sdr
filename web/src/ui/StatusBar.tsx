@@ -72,6 +72,7 @@ export function StatusBar(props: { app: App }) {
   const ctrl = (): Item => {
     if (app.radioOn()) return app.radioHeard() ? { state: 'ok', text: 'Connected' } : { state: 'warn', text: 'No reply' };
     const kind = app.running()?.kind;
+    if (app.fixed()) return { state: 'off', text: 'Not used' };
     return { state: kind === 'audio' || kind === 'bulk' ? 'warn' : 'off', text: 'Not connected' };
   };
 

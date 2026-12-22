@@ -506,6 +506,27 @@ mod tests {
     }
 
     #[test]
+    fn works_at_every_sound_card_rate() {
+        for fs in [44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0, 384000.0] {
+            let mut rx = Receiver::new(fs, OUT);
+            rx.set_offset(-8000.0);
+            rx.set_agc(0.0, 0.0);
+            rx.set_volume(1.0);
+            let a = run(&mut rx, fs, 1.0, |t| cis(-7000.0, t, 0.1));
+            assert!((db(amp(&a, 1000.0)) + 20.0).abs() < 0.3, "USB at {fs}: {}", db(amp(&a, 1000.0)));
+            // Every tone that decimation could fold onto the passband.
+            for alias in [fs * 0.25, fs * 0.45, -fs * 0.35, 4000.0] {
+                let b = run(&mut rx, fs, 0.6, |t| cis(alias, t, 0.1));
+                let left = b.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+                assert!(db(left as f64) < -90.0, "{alias} at {fs}: {}", db(left as f64));
+            }
+            rx.set_mode(Mode::Am, -4500.0, 4500.0, 0.0);
+            let c = run(&mut rx, fs, 1.0, |t| cis(-8000.0, t, 0.05 * (1.0 + 0.5 * (TAU * 1000.0 * t).sin())));
+            assert!(db(amp(&c, 1000.0)) > -40.0, "AM at {fs}: {}", db(amp(&c, 1000.0)));
+        }
+    }
+
+    #[test]
     fn cw_is_decoded_to_text() {
         // SOS at 20 words per minute, 60 ms per dot.
         let keys = "10101000111011101110001010100000000000";

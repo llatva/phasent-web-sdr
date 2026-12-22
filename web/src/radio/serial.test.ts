@@ -19,4 +19,13 @@ describe('radio serial parser', () => {
       ]);
     }
   });
+
+  it('reads other radios, and learns the length of their frequencies', () => {
+    const p = new RadioParser('cat');
+    expect(p.push('?;FA0000705')).toEqual([]);
+    expect(p.push('0000;MD3;')).toEqual([{ type: 'frequency', hz: 7_050_000, reply: true }]);
+    expect(p.digits).toBe(11);
+    expect(p.push('FA014074000;')).toEqual([{ type: 'frequency', hz: 14_074_000, reply: true }]);
+    expect(p.digits).toBe(9);
+  });
 });

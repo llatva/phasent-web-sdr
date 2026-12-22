@@ -15,7 +15,7 @@ if (missing.length) {
   render(
     () => (
       <main class="unsupported">
-        <h1>PhasentRX Web SDR can’t start here</h1>
+        <h1>Phasent web SDR can’t start here</h1>
         <ul>{missing.map((m) => <li>{m}</li>)}</ul>
         <p>Use a current desktop version of Chrome, Edge or Chromium.</p>
       </main>

@@ -8,10 +8,12 @@ class Capture extends AudioWorkletProcessor {
   private frames = 0;
   private zeros = 0;
   private stopped = false;
+  private readonly zerosAreLoss: boolean;
 
   constructor(options: AudioWorkletNodeOptions) {
     super();
-    const { ring, stats, swap } = options.processorOptions as { ring: Ring; stats: SharedArrayBuffer; swap: boolean };
+    const { ring, stats, swap, zerosAreLoss } = options.processorOptions as { ring: Ring; stats: SharedArrayBuffer; swap: boolean; zerosAreLoss: boolean };
+    this.zerosAreLoss = zerosAreLoss;
     this.ring = new RingWriter(ring, swap);
     this.stats = new Float64Array(stats);
     this.port.onmessage = () => (this.stopped = true);
@@ -21,12 +23,13 @@ class Capture extends AudioWorkletProcessor {
     const [i, q] = inputs[0];
     if (i && q) {
       this.ring.writePair(i, q);
-      // A live ADC never gives runs of exact zeros on both channels: the
+      // A live 24-bit ADC never gives runs of exact zeros on both channels: the
       // browser inserts them when the device delivers too little data.
       for (let k = 0; k < i.length; k++) if (i[k] === 0 && q[k] === 0) this.zeros++;
       this.frames += i.length;
       if (this.frames >= sampleRate) {
-        this.stats[Stat.InputRate] = sampleRate * (1 - this.zeros / this.frames);
+        const lost = this.zerosAreLoss || this.zeros === this.frames ? this.zeros / this.frames : 0;
+        this.stats[Stat.InputRate] = sampleRate * (1 - lost);
         this.frames = this.zeros = 0;
       }
     }

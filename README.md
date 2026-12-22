@@ -1,6 +1,6 @@
 # Phasent web browser SDR by Lasse OH3HZB
 
-Operate the PhasentRX SDR receiver in the browser. 
+Operate the PhasentRX or any other "soundcard" IQ SDR receiver in the browser. 
 All signal processing runs on your computer (inside web browser); the server only delivers the page.
 
 ![Spectrum and waterfall between the receiver and view panels, with Morse decoded to text at the bottom](docs/screenshot.png)
@@ -11,12 +11,13 @@ All signal processing runs on your computer (inside web browser); the server onl
 - USB, LSB, CW, AM, synchronous AM and narrow FM
 - Morse decoder, 5 to 60 words per minute
 - Noise reduction, noise blanker, automatic notch, equaliser and squelch
-- Tuning and gain control of the radio over USB
+- Works with the PhasentRX or any receiver that delivers I/Q to a stereo sound card input
+- Tuning over USB or CAT, and gain control of the PhasentRX
 - I/Q and audio recording, and playback of I/Q recordings
 - Bookmarks, amateur band markers, and predefined or custom themes
 - Settings kept in the browser, with export and import as a file
 
-It needs Chrome, Edge or Chromium on a desktop computer. The current radio firmware delivers only about half of its samples over USB audio, so reception from the radio is distorted for now; the app shows a notice when this happens. See [PLAN.md](PLAN.md) for the design and status.
+It needs Chrome, Edge or Chromium on a desktop computer. The current PhasentRX firmware delivers only about half of its samples over USB audio, so its reception is distorted for now; the app shows a notice when this happens. See [PLAN.md](PLAN.md) for the design and status.
 
 ## Run it
 
@@ -26,7 +27,21 @@ Needs Node.js 22 or newer and Rust with the `wasm32-unknown-unknown` target (ins
 make dev         # then open http://localhost:5173 in Chrome, Edge or Chromium
 ```
 
-**Demo signals** works without a radio. **Connect PhasentRX** asks for the radio's serial port, then for audio input.
+**Demo signals** works without a radio. With a PhasentRX, **Connect PhasentRX** asks for the radio's serial port, then for audio input.
+
+### Another I/Q receiver
+
+Choose **Custom** under **Radio**, on the start page or in the **Radio** section on the left. The settings are remembered.
+
+| Setting | Meaning |
+|---|---|
+| I/Q input | The stereo sound card input, I left and Q right. **List audio inputs** asks the browser for permission first |
+| Sample rate | How much of the band is visible. The browser may deliver less than you ask for; the app then shows a notice |
+| Tuning: Set by hand | For receivers with a fixed or separately tuned oscillator. Enter its frequency under **Centre** |
+| Tuning: CAT, serial | For radios with the `FA` frequency command, as used by Kenwood, Elecraft and newer Yaesu models. The app tunes the radio and follows its dial |
+| Dial − LO | With CAT: how far the dial is above the middle of the I/Q signal, often 0 |
+
+If signals appear mirrored around the centre, turn on **Swap I and Q** in the **Radio** section.
 
 On Linux, your user needs access to the serial port (usually the `dialout` group). The Chromium snap also needs `sudo snap connect chromium:serial-port`, and `chromium:raw-usb` for bulk USB.
 

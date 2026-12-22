@@ -3,6 +3,7 @@ import { PHASENT_USB } from './radio/serial';
 import { compileDsp } from './shared/dsp-module';
 import { createRing } from './shared/ring';
 import { Stat, type CwEvent, type DspMessage, type DspParams, type Mode, type RecordEvent, type RecordKind, type RecordMessage, type RenderConfig, type RenderMessage, type SourceEvent, type SourceMessage, type WavInfo } from './shared/types';
+import { openAudioInput, type AudioInput } from './sources/audio-input';
 import { GENERATOR_RATE } from './sources/generator';
 import captureUrl from './worklets/capture.ts?worker&url';
 import playbackUrl from './worklets/playback.ts?worker&url';
@@ -170,16 +171,16 @@ export class Engine {
     return BULK_RATE;
   }
 
-  async startUsbAudio(swap: boolean, params: DspParams, output: string): Promise<number> {
+  async startAudio(input: AudioInput, swap: boolean, params: DspParams, output: string): Promise<number> {
     await this.stop();
     // Creating the output here keeps it inside the user's click.
     await this.ensureAudio(output);
-    const stream = await openPhasentAudio();
+    const stream = await openAudioInput(input);
     const track = stream.getAudioTracks()[0];
     const release = () => stream.getTracks().forEach((t) => t.stop());
     try {
       const { sampleRate, channelCount } = track.getSettings();
-      if (channelCount === 1) throw new Error('The browser opened the PhasentRX in mono, so I and Q cannot be separated.');
+      if (channelCount === 1) throw new Error(`The browser opened the ${input.name} audio input in mono, so I and Q cannot be separated.`);
       // A separate context at the capture rate avoids another resampler.
       const ctx = new AudioContext({ sampleRate: sampleRate ?? 48_000, latencyHint: 'interactive' });
       const stopContext = async () => {
@@ -193,7 +194,7 @@ export class Engine {
           channelCount: 2,
           channelCountMode: 'explicit',
           channelInterpretation: 'discrete',
-          processorOptions: { ring: this.iq, stats: this.statsSab, swap },
+          processorOptions: { ring: this.iq, stats: this.statsSab, swap, zerosAreLoss: input.zerosAreLoss },
         });
         ctx.createMediaStreamSource(stream).connect(node);
         // The node outputs silence; it must be connected to run at all.
@@ -203,7 +204,7 @@ export class Engine {
         await stopContext();
         throw e;
       }
-      track.onended = () => this.events.onError('The PhasentRX was disconnected.');
+      track.onended = () => this.events.onError(`The ${input.name} audio input was disconnected.`);
       this.stopInput = stopContext;
       return ctx.sampleRate;
     } catch (e) {
@@ -251,24 +252,4 @@ export class Engine {
   get outputRate(): number {
     return this.ctx?.sampleRate ?? 0;
   }
-}
-
-const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 } as const;
-const isPhasent = (label: string) => /phasent/i.test(label) && !/monitor/i.test(label);
-
-async function openPhasentAudio(): Promise<MediaStream> {
-  const find = async () =>
-    (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === 'audioinput' && isPhasent(d.label));
-  let device = await find();
-  if (!device) {
-    // Names are hidden until the user allows audio input once.
-    const probe = await navigator.mediaDevices.getUserMedia({ audio: RAW });
-    if (isPhasent(probe.getAudioTracks()[0].label)) return probe;
-    probe.getTracks().forEach((t) => t.stop());
-    device = await find();
-  }
-  if (!device) throw new Error('No PhasentRX audio input was found. Check the USB cable and that the radio is on.');
-  return navigator.mediaDevices.getUserMedia({
-    audio: { ...RAW, deviceId: { exact: device.deviceId }, sampleRate: { ideal: BULK_RATE } },
-  });
 }

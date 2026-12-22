@@ -45,6 +45,17 @@ export interface Settings {
   notch: boolean;
   outputDevice: string;
   gainDb: number;
+  radio: RadioKind;
+  /** Name of the audio input, which unlike its id is the same in every browser. */
+  customInput: string;
+  /** 0: whatever the browser offers. */
+  customRate: number;
+  customControl: RadioControl;
+  /** Centre of the I/Q signal when nothing reports it. */
+  customCentreHz: number;
+  customBaud: number;
+  /** Dial minus local oscillator, for a radio with CAT. */
+  customOffsetHz: number;
   /** dBm at 0 dBFS with 0 dB ADC gain. */
   smeterOffset: number;
   recordBits: 16 | 24;
@@ -68,6 +79,11 @@ export interface Settings {
   rightWidth: number;
   openSections: SectionTitle[];
 }
+
+export type RadioKind = 'phasent' | 'custom';
+export type RadioControl = 'none' | 'cat';
+export const INPUT_RATES = [0, 44_100, 48_000, 96_000, 192_000] as const;
+export const BAUD_RATES = [4800, 9600, 19_200, 38_400, 57_600, 115_200] as const;
 
 export const PANEL_WIDTH = { min: 240, max: 600 } as const;
 export const TRACE_MAX = 800;
@@ -103,6 +119,13 @@ export const DEFAULTS: Settings = {
   notch: false,
   outputDevice: '',
   gainDb: 0,
+  radio: 'phasent',
+  customInput: '',
+  customRate: 0,
+  customControl: 'none',
+  customCentreHz: 7_050_000,
+  customBaud: 38_400,
+  customOffsetHz: 0,
   smeterOffset: 0,
   recordBits: 16,
   bookmarks: [],
@@ -184,6 +207,13 @@ const CHECKS: { [K in keyof Settings]: Check<Settings[K]> } = {
   notch: bool,
   outputDevice: (v): v is string => typeof v === 'string' && v.length < 200,
   gainDb: num(0, 24),
+  radio: oneOf(['phasent', 'custom'] as const),
+  customInput: (v): v is string => typeof v === 'string' && v.length < 200,
+  customRate: oneOf(INPUT_RATES as readonly number[]),
+  customControl: oneOf(['none', 'cat'] as const),
+  customCentreHz: num(1, 2e9),
+  customBaud: oneOf(BAUD_RATES as readonly number[]),
+  customOffsetHz: num(-100_000, 100_000),
   smeterOffset: num(-150, 150),
   recordBits: oneOf([16, 24] as const),
   bookmarks,

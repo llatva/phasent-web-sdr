@@ -1,9 +1,16 @@
-/** CAT and CLI control of the PhasentRX over Web Serial. */
+/**
+ * Radio control over Web Serial: the PhasentRX with its CAT and CLI, or any
+ * radio that knows the `FA` frequency command (Kenwood, Elecraft, newer Yaesu).
+ */
 
 export const PHASENT_USB = { vendorId: 0xcafe, productId: 0x400b } as const;
 /** The hardware oscillator runs this far below the dial frequency. */
 export const LO_OFFSET_HZ = 10_000;
 export const TUNING_RANGE = { min: 4_770_000, max: 90_000_000 } as const;
+
+export type Protocol = 'phasent' | 'cat';
+/** Other radios do not announce their dial, so they are asked this often. */
+const POLL_MS = 500;
 
 export type RadioEvent = { type: 'frequency'; hz: number; reply?: boolean } | { type: 'gain'; db: number } | { type: 'route'; mode: string };
 
@@ -13,6 +20,10 @@ export type RadioEvent = { type: 'frequency'; hz: number; reply?: boolean } | { 
  */
 export class RadioParser {
   private text = '';
+  /** Digits in the radio's own frequency replies: 11, or 9 for Yaesu. */
+  digits = 11;
+
+  constructor(private readonly protocol: Protocol = 'phasent') {}
 
   push(chunk: string): RadioEvent[] {
     this.text += chunk;
@@ -20,9 +31,10 @@ export class RadioParser {
     let used = 0;
     // A menu report counts once its line is complete. The reply to FA has
     // exactly 11 digits; an echoed command is never padded like that.
-    const pattern = /FA(\d{11});|CLI: event=([^\r\n]*)[\r\n]/g;
+    const pattern = this.protocol === 'phasent' ? /FA(\d{11});|CLI: event=([^\r\n]*)[\r\n]/g : /FA(\d{11}|\d{9});/g;
     for (let m; (m = pattern.exec(this.text)); used = pattern.lastIndex) {
       if (m[1]) {
+        this.digits = m[1].length;
         events.push({ type: 'frequency', hz: Number(m[1]), reply: true });
         continue;
       }
@@ -44,24 +56,34 @@ export class Radio {
   private sent: number | undefined;
   private answered: (() => void) | undefined;
   private busy = false;
+  private readonly parser: RadioParser;
+  private poll: ReturnType<typeof setInterval> | undefined;
   private closed = false;
 
   private constructor(
     private readonly port: SerialPort,
     private readonly onEvent: (e: RadioEvent) => void,
     private readonly onLost: () => void,
-  ) {}
+    private readonly protocol: Protocol,
+  ) {
+    this.parser = new RadioParser(protocol);
+  }
 
-  static async open(port: SerialPort, onEvent: (e: RadioEvent) => void, onLost: () => void): Promise<Radio> {
-    await port.open({ baudRate: 115200 });
-    const r = new Radio(port, onEvent, onLost);
+  static async open(port: SerialPort, onEvent: (e: RadioEvent) => void, onLost: () => void, protocol: Protocol = 'phasent', baudRate = 115200): Promise<Radio> {
+    await port.open({ baudRate });
+    const r = new Radio(port, onEvent, onLost, protocol);
     r.writer = port.writable!.getWriter();
     void r.readLoop();
     return r;
   }
 
-  /** Selects raw I/Q output and asks for the current frequency. */
+  /** Selects raw I/Q output, where needed, and asks for the current frequency. */
   async initialise(): Promise<void> {
+    if (this.protocol === 'cat') {
+      // Not while tuning: the reply could be older than the command.
+      this.poll = setInterval(() => !this.busy && void this.send('FA;'), POLL_MS);
+      return this.send('FA;');
+    }
     await this.send('\rmode iq\r');
     await this.send('FA;\r');
   }
@@ -85,7 +107,8 @@ export class Radio {
       // The firmware runs CAT commands when the line ends, not at the `;`.
       // It answers once it has retuned; do not wait forever for that.
       const answer = new Promise<void>((r) => (this.answered = r));
-      await this.send(`FA${hz};\r`);
+      // Other radios do not confirm the command, so ask right after it.
+      await this.send(this.protocol === 'cat' ? `FA${String(hz).padStart(this.parser.digits, '0')};FA;` : `FA${hz};\r`);
       await Promise.race([answer, new Promise((r) => setTimeout(r, 300))]);
     }
     this.busy = false;
@@ -100,14 +123,13 @@ export class Radio {
   }
 
   private async readLoop(): Promise<void> {
-    const parser = new RadioParser();
     const decoder = new TextDecoder();
     try {
       this.reader = this.port.readable!.getReader();
       for (;;) {
         const { value, done } = await this.reader.read();
         if (done) break;
-        for (const e of parser.push(decoder.decode(value, { stream: true }))) this.handle(e);
+        for (const e of this.parser.push(decoder.decode(value, { stream: true }))) this.handle(e);
       }
     } catch {
       // Unplugged; handled below.
@@ -120,6 +142,11 @@ export class Radio {
       this.answered?.();
       // A reply to our own command is not news, and may already be outdated.
       if (this.wanted !== undefined || e.hz === this.sent) return;
+      if (this.protocol === 'cat') {
+        if (this.busy) return;
+        // Turned by hand. Going back to the previous frequency is news again.
+        this.sent = e.hz;
+      }
     }
     this.onEvent(e);
   }
@@ -133,6 +160,7 @@ export class Radio {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    clearInterval(this.poll);
     await this.reader?.cancel().catch(() => {});
     this.reader?.releaseLock();
     this.writer?.releaseLock();
