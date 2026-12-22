@@ -34,7 +34,7 @@ input[type='range'], input[type='checkbox'] { accent-color: var(--accent); margi
 .shell { height: 100%; display: grid; grid: 'bar bar bar' auto 'left main right' minmax(0, 1fr) 'status status status' auto / auto minmax(0, 1fr) auto; }
 
 .bar {
-  grid-area: bar; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  grid-area: bar; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 11px;
   padding: 6px 12px; background: var(--surface); border-bottom: 1px solid var(--line);
 }
 .dial, .dial-input { font: 500 30px/1.1 var(--mono); letter-spacing: -0.01em; }
@@ -57,11 +57,17 @@ input[type='range'], input[type='checkbox'] { accent-color: var(--accent); margi
 .smeter .flag { text-align: right; font-family: var(--sans); color: var(--warn); }
 .dim { color: var(--dim); }
 
-.volume { display: flex; align-items: center; gap: 8px; }
-.volume input { width: 90px; }
+/* System fonts differ in width: the slider gives way before the title is cut. */
+.volume { display: flex; align-items: center; gap: 8px; flex: 1 0 auto; max-width: 154px; }
+.volume input { flex: 1; width: 50px; min-width: 50px; }
 /* Takes the space that is left, so that it never causes a second row. */
 .title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .title small { font: 12px var(--mono); color: var(--dim); }
+@media (min-width: 1200px) {
+  .bar { flex-wrap: nowrap; }
+  .bar > * { flex-shrink: 0; }
+  .title { flex: 0 1 auto; }
+}
 .volume button[aria-pressed='true'] { color: var(--warn); border-color: var(--warn); }
 .source { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: auto; }
 .source span { color: var(--dim); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -199,9 +205,7 @@ input[type='color'] { width: 28px; min-height: 24px; height: 24px; padding: 2px 
 :root[data-font='retro'] {
   .dial, .dial-input { font-size: 26px; }
   .modes button { padding-inline: 7px; min-width: 40px; }
-  .bar { column-gap: 11px; }
   .smeter { width: 165px; }
-  .volume input { width: 70px; }
   select { padding-inline: 4px; }
   .joined button { padding-inline: 5px; }
 }

@@ -386,7 +386,9 @@ test('the status row reports losses for a while, then calms down', async ({ page
   await expect(lost).toHaveAttribute('data-state', 'off', { timeout: 12_000 });
 });
 
-test('the top row shows name and version without wrapping', async ({ page }) => {
+// DejaVu Sans is the widest usual system font, for example on Ubuntu servers.
+for (const font of ['system-ui', "'DejaVu Sans', Verdana"]) test(`the top row shows name and version without wrapping in ${font}`, async ({ page }) => {
+  await page.evaluate((f) => document.documentElement.style.setProperty('--sans', f), font);
   const title = page.locator('.title');
   const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
   await expect(title).toHaveText(`Phasent web SDR (by OH3HZB) v${version}`);
