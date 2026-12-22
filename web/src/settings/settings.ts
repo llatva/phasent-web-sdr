@@ -62,8 +62,14 @@ export interface Settings {
   /** Left panel: receiving. Right panel: look and feel, and the app itself. */
   leftOpen: boolean;
   rightOpen: boolean;
+  /** Panel widths in CSS pixels. */
+  leftWidth: number;
+  rightWidth: number;
   openSections: SectionTitle[];
 }
+
+export const PANEL_WIDTH = { min: 240, max: 600 } as const;
+export const TRACE_MAX = 800;
 
 export const SECTIONS = ['Filter', 'Audio', 'Noise', 'Radio', 'Bookmarks', 'Record', 'Display', 'Theme', 'Settings file', 'Diagnostics'] as const;
 export type SectionTitle = (typeof SECTIONS)[number];
@@ -111,6 +117,8 @@ export const DEFAULTS: Settings = {
   traceHeight: 160,
   leftOpen: true,
   rightOpen: true,
+  leftWidth: 280,
+  rightWidth: 280,
   openSections: ['Filter', 'Audio', 'Noise', 'Display', 'Theme'],
 };
 
@@ -186,9 +194,11 @@ const CHECKS: { [K in keyof Settings]: Check<Settings[K]> } = {
   rangeMax: num(-150, 20),
   averaging: num(0.02, 1),
   peakHold: bool,
-  traceHeight: num(0, 400),
+  traceHeight: num(0, TRACE_MAX),
   leftOpen: bool,
   rightOpen: bool,
+  leftWidth: num(PANEL_WIDTH.min, PANEL_WIDTH.max),
+  rightWidth: num(PANEL_WIDTH.min, PANEL_WIDTH.max),
   openSections: (v): v is SectionTitle[] => Array.isArray(v) && new Set(v).size === v.length && v.every(oneOf(SECTIONS)),
 };
 

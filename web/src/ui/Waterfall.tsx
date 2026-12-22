@@ -2,11 +2,17 @@ import { createEffect, createSignal, onCleanup, onMount } from 'solid-js';
 import type { App } from '../app';
 import { bandsIn } from '../settings/bands';
 import { waterfallMarks } from '../settings/themes';
-import type { Bookmark } from '../settings/settings';
+import { DEFAULTS, type Bookmark } from '../settings/settings';
 import { Stat } from '../shared/types';
 import { formatHz, tickStep } from './format';
 
 const EDGE_PX = 6;
+/** Reach of the border below the spectrum, and the least height it can have. */
+const BORDER_PX = 4;
+const TRACE_MIN = 40;
+const MONO = 'ui-monospace, "Cascadia Mono", Consolas, monospace';
+const LABEL_FONT = `11px ${MONO}`;
+const AXIS_FONT = `bold 13px ${MONO}`;
 
 export function Waterfall(props: { app: App }) {
   // The app object never changes; reading it once is intentional.
@@ -16,6 +22,7 @@ export function Waterfall(props: { app: App }) {
   let overlay!: HTMLCanvasElement;
   const [size, setSize] = createSignal({ w: 1, h: 1, dpr: 1 });
   const [hover, setHover] = createSignal<number>();
+  const [onBorder, setOnBorder] = createSignal(false);
   const [cursor, setCursor] = createSignal('crosshair');
 
   const hzPerPx = () => app.view().span / size().w;
@@ -34,6 +41,7 @@ export function Waterfall(props: { app: App }) {
       const dpr = devicePixelRatio;
       const next = { w: Math.max(1, r.width), h: Math.max(1, r.height), dpr };
       setSize(next);
+      app.setPlotHeight(next.h);
       app.engine.setSize(Math.round(next.w * dpr), Math.round(next.h * dpr), dpr);
     };
     const observer = new ResizeObserver(measure);
@@ -58,8 +66,8 @@ export function Waterfall(props: { app: App }) {
     const c = overlay.getContext('2d')!;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, w, h);
-    const top = s.traceHeight;
-    c.font = '11px ui-monospace, "Cascadia Mono", Consolas, monospace';
+    const top = app.traceHeight();
+    c.font = AXIS_FONT;
 
     // Level grid of the trace, 20 dB apart.
     const min = app.engine.stats[Stat.RangeMin];
@@ -69,7 +77,7 @@ export function Waterfall(props: { app: App }) {
       c.textBaseline = 'bottom';
       for (let db = Math.ceil(min / 20) * 20; db < max; db += 20) {
         const y = Math.round(((max - db) / (max - min)) * top) + 0.5;
-        if (y < 14 || y > top - 4) continue;
+        if (y < 16 || y > top - 4) continue;
         c.globalAlpha = 0.5;
         c.fillStyle = ui.line;
         c.fillRect(0, y, w, 1);
@@ -107,8 +115,9 @@ export function Waterfall(props: { app: App }) {
       c.fillStyle = ui.line;
       c.fillRect(Math.round(x), top, 1, 5);
       c.fillStyle = ui.dim;
-      if (x > 34 && x < w - 34) c.fillText((f / 1000).toFixed(step < 100 ? 2 : step < 1000 ? 1 : 0), x, top + 14);
+      if (x > 38 && x < w - 38) c.fillText((f / 1000).toFixed(step < 100 ? 2 : step < 1000 ? 1 : 0), x, top + 14);
     }
+    c.font = LABEL_FONT;
     // Amateur bands below the scale.
     for (const b of bandsIn(s.bandRegion, f0(), f0() + app.view().span)) {
       const x0 = Math.max(0, xOf(b.lo));
@@ -132,6 +141,11 @@ export function Waterfall(props: { app: App }) {
     c.lineTo(dial + 6, top);
     c.lineTo(dial, top + 7);
     c.fill();
+
+    if (onBorder()) {
+      c.fillStyle = ui.accent;
+      c.fillRect(0, Math.max(0, top - 1), w, 3);
+    }
 
     const hx = hover();
     if (hx !== undefined) {
@@ -193,7 +207,7 @@ export function Waterfall(props: { app: App }) {
 
   createEffect(draw);
 
-  type Drag = { kind: 'lo' | 'hi' | 'pan'; x: number; mid: number; moved: boolean };
+  type Drag = { kind: 'lo' | 'hi' | 'pan' | 'border'; x: number; y: number; mid: number; trace: number; moved: boolean };
   let drag: Drag | undefined;
 
   function edgeAt(x: number): 'lo' | 'hi' | undefined {
@@ -204,19 +218,32 @@ export function Waterfall(props: { app: App }) {
   }
 
   const localX = (e: MouseEvent) => e.clientX - host.getBoundingClientRect().left;
+  const isBorder = (e: MouseEvent) => Math.abs(e.clientY - host.getBoundingClientRect().top - app.traceHeight()) <= BORDER_PX;
+
+  /** Snaps to hidden when there is too little room for a useful spectrum. */
+  function resizeTrace(px: number): void {
+    app.setSettings('traceHeight', px < TRACE_MIN / 2 ? 0 : Math.round(Math.min(app.maxTrace(), Math.max(TRACE_MIN, px))));
+  }
 
   function down(e: PointerEvent): void {
     if (e.button !== 0 || !app.running()) return;
     overlay.setPointerCapture(e.pointerId);
     const x = localX(e);
-    drag = { kind: (labelAt(e) ? undefined : edgeAt(x)) ?? 'pan', x, mid: app.view().mid, moved: false };
+    const kind = isBorder(e) ? 'border' : ((labelAt(e) ? undefined : edgeAt(x)) ?? 'pan');
+    drag = { kind, x, y: e.clientY, mid: app.view().mid, trace: app.traceHeight(), moved: false };
   }
 
   function move(e: PointerEvent): void {
     const x = localX(e);
     if (!drag) {
-      setHover(app.running() ? x : undefined);
-      setCursor(!app.running() ? 'default' : labelAt(e) ? 'pointer' : edgeAt(x) ? 'ew-resize' : 'crosshair');
+      const border = !!app.running() && isBorder(e);
+      setOnBorder(border);
+      setHover(app.running() && !border ? x : undefined);
+      setCursor(!app.running() ? 'default' : border ? 'ns-resize' : labelAt(e) ? 'pointer' : edgeAt(x) ? 'ew-resize' : 'crosshair');
+      return;
+    }
+    if (drag.kind === 'border') {
+      if (e.clientY !== drag.y) resizeTrace(drag.trace + e.clientY - drag.y);
       return;
     }
     if (Math.abs(x - drag.x) > 3) drag.moved = true;
@@ -233,14 +260,14 @@ export function Waterfall(props: { app: App }) {
   }
 
   function up(e: PointerEvent): void {
-    if (drag && !drag.moved) {
+    if (drag && drag.kind !== 'border' && !drag.moved) {
       const { step } = app.settings;
       const b = labelAt(e);
       if (b) app.recall(b);
       else app.tune(Math.round(hzAt(localX(e)) / step) * step);
     }
     drag = undefined;
-    setCursor('crosshair');
+    move(e);
   }
 
   function wheel(e: WheelEvent): void {
@@ -270,7 +297,11 @@ export function Waterfall(props: { app: App }) {
         onPointerMove={move}
         onPointerUp={up}
         onPointerCancel={() => (drag = undefined)}
-        onPointerLeave={() => setHover(undefined)}
+        onPointerLeave={() => {
+          setHover(undefined);
+          if (!drag) setOnBorder(false);
+        }}
+        onDblClick={(e) => app.running() && isBorder(e) && app.setSettings('traceHeight', DEFAULTS.traceHeight)}
         onWheel={wheel}
       />
     </div>

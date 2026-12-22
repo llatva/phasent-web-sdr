@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { DEFAULTS } from '../src/settings/settings';
+import { Stat } from '../src/shared/types';
 import { GENERATOR_CENTRE as CENTRE, SIGNALS } from '../src/sources/generator';
 
 type Phasent = import('../src/app').App;
@@ -331,6 +332,20 @@ test('custom themes can be made, shared and deleted', async ({ page }, info) => 
   await expect.poll(() => page.evaluate(() => phasent.theme().gradient[0])).toBe('#002200');
 });
 
+test('the status row reports losses for a while, then calms down', async ({ page }) => {
+  const status = page.getByRole('contentinfo', { name: 'Status' });
+  await expect(status).toHaveText(/IQ\s*Not connected\s*CTRL\s*Not connected$/);
+  await demo(page);
+  await expect(status).toHaveText(/IQ\s*Demo/);
+  await expect(status).toHaveText(/DSP load\s*\d+ %/);
+  await page.waitForTimeout(2000);
+  await page.evaluate((k) => (phasent.engine.stats[k] += 1234), Stat.SourceGaps);
+  const lost = status.locator('[data-state]', { hasText: 'Lost samples' });
+  await expect(lost).toHaveText(/1,234/);
+  await expect(lost).toHaveAttribute('data-state', 'warn');
+  await expect(lost).toHaveAttribute('data-state', 'off', { timeout: 12_000 });
+});
+
 test('both panels fit without scrolling, collapse separately and are remembered', async ({ page }) => {
   const left = page.getByRole('complementary', { name: 'Receiver settings' });
   const right = page.getByRole('complementary', { name: 'View settings' });
@@ -366,6 +381,61 @@ test('both panels fit without scrolling, collapse separately and are remembered'
   await expect(right).toBeVisible();
   await page.keyboard.press('v');
   await expect(right).toHaveCount(0);
+});
+
+test('panels and spectrum are resized by dragging, snap closed and are remembered', async ({ page }) => {
+  await demo(page);
+  const box = async (sel: string) => (await page.locator(sel).boundingBox())!;
+  const drag = async (x: number, y: number, dx: number, dy: number) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx / 2, y + dy / 2);
+    await page.mouse.move(x + dx, y + dy);
+    await page.mouse.up();
+  };
+  const trace = () => page.evaluate(() => phasent.settings.traceHeight);
+
+  await drag(283, 400, 100, 0);
+  expect((await box('.left')).width).toBe(380);
+  await drag(1117, 400, 1000, 0); // Past the window edge.
+  await expect(page.locator('.right')).toHaveCount(0);
+  await drag(1397, 400, -330, 0);
+  expect((await box('.right')).width).toBe(330);
+  await drag(1067, 400, -900, 0); // Not more than 40 % of the window.
+  expect((await box('.right')).width).toBe(560);
+  expect((await box('main')).width).toBe(1400 - 380 - 560);
+
+  // The spectrum: the border moves with the pointer and does not tune.
+  const top = (await box('main')).y;
+  const dial = await page.evaluate(() => phasent.settings.dialHz);
+  await drag(600, top + 162, 0, 100);
+  expect(await trace()).toBe(260);
+  await page.screenshot({ path: 'test-results/resized.png' });
+  await drag(600, top + 260, 0, -255);
+  expect(await trace()).toBe(0);
+  await drag(600, top + 1, 0, 200);
+  expect(await trace()).toBe(200);
+  await drag(600, top + 200, 0, 2000);
+  expect(await trace()).toBe(Math.floor((await box('main')).height - 38 - 100));
+  await page.setViewportSize({ width: 1400, height: 600 });
+  await expect.poll(() => page.evaluate(() => phasent.traceHeight())).toBe(Math.floor((await box('main')).height - 138));
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await expect.poll(() => page.evaluate(() => phasent.traceHeight())).toBe(await trace());
+  await page.mouse.dblclick(600, top + (await trace()));
+  expect(await trace()).toBe(160);
+  expect(await page.evaluate(() => phasent.settings.dialHz)).toBe(dial);
+
+  // With the keyboard, and without tuning.
+  await page.getByRole('separator', { name: 'Width of the receiver panel' }).focus();
+  await page.keyboard.press('ArrowLeft');
+  expect((await box('.left')).width).toBe(360);
+  expect(await page.evaluate(() => phasent.settings.dialHz)).toBe(dial);
+
+  await page.waitForTimeout(500);
+  await page.reload();
+  expect((await box('.left')).width).toBe(360);
+  await page.locator('.right-edge').dblclick();
+  expect((await box('.right')).width).toBe(280);
 });
 
 test('screenshots', async ({ page }) => {

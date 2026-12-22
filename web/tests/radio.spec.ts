@@ -2,15 +2,16 @@
 import { expect, test } from '@playwright/test';
 
 declare const phasent: import('../src/app').App;
-declare const radio: { log: string[]; dial: number; waiting: number; overlaps: number; say(text: string): void };
+declare const radio: { log: string[]; dial: number; waiting: number; overlaps: number; say(text: string): void; unplug(): void };
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
+    let audio: AudioContext;
     // Audio: a tone 11 kHz above the LO, that is 1 kHz above the dial.
     navigator.mediaDevices.enumerateDevices = async () =>
       [{ kind: 'audioinput', label: 'PhasentRX Analogue Stereo', deviceId: 'phasent', groupId: '' }] as MediaDeviceInfo[];
     navigator.mediaDevices.getUserMedia = async () => {
-      const ctx = new AudioContext({ sampleRate: 48000 });
+      const ctx = (audio = new AudioContext({ sampleRate: 48000 }));
       const buffer = ctx.createBuffer(2, 48000, 48000);
       for (const c of [0, 1])
         buffer.getChannelData(c).forEach((_, k, d) => (d[k] = 0.1 * Math.cos((2 * Math.PI * 11000 * k) / 48000 - (c * Math.PI) / 2)));
@@ -26,7 +27,7 @@ test.beforeEach(async ({ page }) => {
     const enc = new TextEncoder();
     let out: ReadableStreamDefaultController<Uint8Array>;
     let line = '';
-    const r = { log: [] as string[], dial: 7_100_000, waiting: 0, overlaps: 0, say: (t: string) => out.enqueue(enc.encode(t)) };
+    const r = { log: [] as string[], dial: 7_100_000, waiting: 0, overlaps: 0, say: (t: string) => out.enqueue(enc.encode(t)), unplug: () => (out.close(), void audio.suspend()) };
     const run = (l: string) => {
       if (!l) return;
       r.log.push(l);
@@ -129,4 +130,23 @@ test('starts a new I/Q file after a retune', async ({ page }) => {
     return out.sort();
   });
   expect(names.map((n) => /_(\d+)Hz/.exec(n)![1]).sort()).toEqual(['14190000', '7090000']);
+});
+
+test('the status row shows the radio links, and notices when they are lost', async ({ page }) => {
+  const status = page.getByRole('contentinfo', { name: 'Status' });
+  const light = (name: string) => status.locator('.light', { hasText: name });
+  await expect(light('IQ')).toHaveText(/48\.0 kHz/);
+  await expect(light('IQ')).toHaveAttribute('data-state', 'ok');
+  await expect(light('CTRL')).toHaveText(/Connected/);
+  await expect(light('CTRL')).toHaveAttribute('data-state', 'ok');
+
+  await page.evaluate(() => radio.unplug());
+  await expect(light('IQ')).toHaveText(/No data/);
+  await expect(light('IQ')).toHaveAttribute('data-state', 'warn');
+  await expect(light('CTRL')).toHaveText(/Not connected/);
+  await expect(light('CTRL')).toHaveAttribute('data-state', 'warn');
+
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(light('IQ')).toHaveText(/Not connected/);
+  await expect(light('IQ')).toHaveAttribute('data-state', 'off');
 });

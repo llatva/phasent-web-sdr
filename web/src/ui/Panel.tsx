@@ -17,7 +17,7 @@ export function ReceiverPanel(props: { app: App }) {
   const set = app.setSettings;
 
   return (
-    <aside class="panel left" aria-label="Receiver settings">
+    <aside class="panel left" style={{ '--width': `${s.leftWidth}px` }} aria-label="Receiver settings">
       <Section app={props.app} title="Filter">
         <Slider label="Low edge" min={-EDGE_LIMIT[s.mode]} max={EDGE_LIMIT[s.mode]} step={10} value={app.filter().lo} text={`${app.filter().lo} Hz`}
           onInput={(v) => app.setFilter(v, app.filter().hi, 'lo')} />
@@ -99,7 +99,7 @@ export function ViewPanel(props: { app: App }) {
   const set = app.setSettings;
 
   return (
-    <aside class="panel right" aria-label="View settings">
+    <aside class="panel right" style={{ '--width': `${s.rightWidth}px` }} aria-label="View settings">
       <Section app={props.app} title="Display">
         <Check label="Automatic level" checked={s.autoRange} onChange={(v) => set('autoRange', v)} />
         <Show when={s.autoRange}
@@ -117,7 +117,7 @@ export function ViewPanel(props: { app: App }) {
         <Select label="FFT size" value={s.fftSize} onChange={(v) => set('fftSize', v)}
           options={FFT_SIZES.map((n) => [n, `${n} (${(app.rate() / n).toFixed(1)} Hz)`] as const)} />
         <Slider label="Speed" min={5} max={60} value={s.rowsPerSecond} text={`${s.rowsPerSecond} rows/s`} onInput={(v) => set('rowsPerSecond', v)} />
-        <Slider label="Trace height" min={0} max={400} step={10} value={s.traceHeight} text={s.traceHeight ? `${s.traceHeight} px` : 'Off'}
+        <Slider label="Trace height" min={0} max={app.maxTrace()} step={10} value={app.traceHeight()} text={app.traceHeight() ? `${app.traceHeight()} px` : 'Off'} reset={DEFAULTS.traceHeight}
           onInput={(v) => set('traceHeight', v)} />
         <Slider label="Trace smoothing" min={0} max={0.98} step={0.02} value={1 - s.averaging} text={`${Math.round((1 - s.averaging) * 100)} %`}
           onInput={(v) => set('averaging', 1 - v)} />

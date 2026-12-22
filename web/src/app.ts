@@ -3,7 +3,7 @@ import { batch, createEffect, createRoot, createSignal } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
 import { Engine } from './engine';
 import { LO_OFFSET_HZ, PHASENT_USB, Radio, TUNING_RANGE, type RadioEvent } from './radio/serial';
-import { AGC_MS, BLANKER, load, MIN_WIDTH, EDGE_LIMIT, maxWidth, save, SQUELCH_OFF, type Bookmark, type Settings } from './settings/settings';
+import { AGC_MS, BLANKER, load, MIN_WIDTH, EDGE_LIMIT, maxWidth, save, TRACE_MAX, SQUELCH_OFF, type Bookmark, type Settings } from './settings/settings';
 import { applyTheme, findTheme, gradientTexture, isPredefined, rgb, type Theme } from './settings/themes';
 import { Stat, type DspParams, type Mode, type RecordKind } from './shared/types';
 import { MODE_NAMES } from './ui/format';
@@ -30,6 +30,8 @@ function createApp() {
   const [busy, setBusy] = createSignal(false);
   const [message, setMessage] = createSignal('');
   const [radioOn, setRadioOn] = createSignal(false);
+  /** The radio has answered since the port was opened. */
+  const [radioHeard, setRadioHeard] = createSignal(false);
   const [muted, setMuted] = createSignal(false);
   const [recording, setRecording] = createSignal<Recording>();
   /** Result of the last recording. */
@@ -70,6 +72,11 @@ function createApp() {
   const theme = () => findTheme(settings.theme, settings.customThemes);
   /** Height between trace and waterfall in CSS pixels: scale and band row. */
   const scaleHeight = () => (settings.bandRegion ? 38 : 24);
+  /** Height of the whole plot, set by the waterfall. */
+  const [plotHeight, setPlotHeight] = createSignal(Infinity);
+  /** The waterfall always keeps some height, also in a small window. */
+  const maxTrace = () => Math.max(0, Math.min(TRACE_MAX, Math.floor(plotHeight() - scaleHeight() - 100)));
+  const traceHeight = () => Math.min(settings.traceHeight, maxTrace());
   const filter = () => settings.filters[settings.mode];
 
   const params = (): DspParams => ({
@@ -131,6 +138,7 @@ function createApp() {
   }
 
   function onRadio(e: RadioEvent): void {
+    setRadioHeard(true);
     if (e.type === 'gain') setSettings('gainDb', e.db);
     if (e.type === 'route' && e.mode !== 'iq') setMessage('The radio was switched to demodulated audio. Set its MODE back to IQ.');
     if (e.type === 'frequency' && e.hz !== radioHz) {
@@ -151,6 +159,7 @@ function createApp() {
     });
     const port = known ?? (await navigator.serial.requestPort({ filters: [filter] }));
     radioHz = undefined;
+    setRadioHeard(false);
     radio = await Radio.open(port, onRadio, () => {
       radio = undefined;
       setRadioOn(false);
@@ -347,7 +356,7 @@ function createApp() {
       max: settings.rangeMax,
       averaging: settings.averaging,
       peakHold: settings.peakHold,
-      traceHeight: settings.traceHeight,
+      traceHeight: traceHeight(),
       scaleHeight: scaleHeight(),
       gradient: gradientTexture(t.gradient),
       waterfallBackground: rgb(t.gradient[0]).map((v) => v / 255) as [number, number, number],
@@ -367,9 +376,9 @@ function createApp() {
   addEventListener('beforeunload', (e) => recording() && e.preventDefault());
 
   return {
-    settings, setSettings, running, busy, message, setMessage, radioOn, muted, setMuted, centre, view, setView, engine,
+    settings, setSettings, running, busy, message, setMessage, radioOn, radioHeard, muted, setMuted, centre, view, setView, engine,
     recording, recorded, folder, chooseFolder, record, stopRecording: () => engine.stopRecording(),
-    addBookmark, recall, removeBookmark, renameBookmark, theme, addTheme, editTheme, removeTheme, scaleHeight,
+    addBookmark, recall, removeBookmark, renameBookmark, theme, addTheme, editTheme, removeTheme, scaleHeight, setPlotHeight, maxTrace, traceHeight,
     rate, filter, tune, retune, setMode, setFilter, setGain, setSwap, replaceSettings, demo, openFile, connect, connectBulk, stop,
     /** Tells the app what the dial shows when there is no serial link. */
     setRadioDial: (hz: number) => batch(() => { setCentre(hz - LO_OFFSET_HZ); setSettings('dialHz', hz); }),

@@ -239,6 +239,13 @@ export class Engine {
     await stop?.();
   }
 
+  private readonly iqHead = new Int32Array(this.iq.sab, 0, 1);
+
+  /** Changes whenever samples arrive; wraps around. */
+  received(): number {
+    return Atomics.load(this.iqHead, 0);
+  }
+
   get outputRate(): number {
     return this.ctx?.sampleRate ?? 0;
   }

@@ -153,7 +153,7 @@ Broadcast FM is out of scope: its roughly 200 kHz channel is wider than the rece
 - The spectrum trace above has averaging and peak hold. Bookmarks and band edges are drawn as overlays.
 - Handle a lost WebGL context by rebuilding the textures and continuing.
 
-Layout: the waterfall fills the window. A slim top bar has frequency, mode and S-meter; two collapsible side panels hold everything else: receiving on the left (filter, audio, noise, radio, bookmarks, recording), look and feel plus the app itself on the right (display, theme, settings file, diagnostics). Main functions have keyboard shortcuts.
+Layout: the waterfall fills the window. A slim top bar has frequency, mode and S-meter; two collapsible side panels hold everything else: receiving on the left (filter, audio, noise, radio, bookmarks, recording), look and feel plus the app itself on the right (display, theme, settings file, diagnostics). The panels and the spectrum are resized by dragging their borders, and snap closed at the edge. A status row at the bottom shows the two radio links (IQ, CTRL), lost samples, audio dropouts and DSP load. Main functions have keyboard shortcuts.
 
 ## 9. Settings, themes and recordings
 

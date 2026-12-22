@@ -4,6 +4,8 @@ import { MODES, Stat } from '../shared/types';
 import { Dial } from './Dial';
 import { formatTime, MODE_NAMES, sUnits } from './format';
 import { ReceiverPanel, ViewPanel } from './Panel';
+import { Splitter } from './Splitter';
+import { StatusBar } from './StatusBar';
 import { Waterfall } from './Waterfall';
 
 export function Shell(props: { app: App }) {
@@ -88,9 +90,12 @@ export function Shell(props: { app: App }) {
         </Show>
         <Notices app={app} />
       </main>
+      <Splitter app={app} side="left" />
+      <Splitter app={app} side="right" />
       <Show when={app.settings.rightOpen}>
         <ViewPanel app={app} />
       </Show>
+      <StatusBar app={app} />
     </div>
   );
 }

@@ -24,10 +24,13 @@ On Linux, your user needs access to the serial port (usually the `dialout` group
 | Change the filter | Drag the passband edges in the spectrum |
 | Mode, mute | `1`–`6`, `M` |
 | Show or hide the panels | `R` receiver (left), `V` view (right), `P` both |
+| Resize the panels or the spectrum | Drag the border; all the way to the edge hides it, double-click resets it |
 | Bookmark | `B`, or **Bookmarks** on the left; click its label in the spectrum to return |
 | Reduce noise | **Noise** on the left: noise reduction for hiss, blanker for clicks, notch for whistles |
 | Record | **Record** on the left, I/Q or audio, into a folder you choose |
 | Make a theme | **Theme** on the right, then **Customise** |
+
+The bottom row shows whether reception works. **IQ** is the sample stream and **CTRL** the serial control: a filled circle is good, a square needs attention, a hollow circle is not in use. Lost samples and audio dropouts are highlighted for 10 seconds after a new one. More measurements are under **Diagnostics**.
 
 I/Q recordings are stereo WAV files, I left and Q right. A name containing the frequency, such as `band_7050000Hz.wav`, sets the scale; the app's own recordings also carry it inside the file. Recordings are only saved when they are stopped, so do not close the tab first.
 
