@@ -571,7 +571,7 @@ test('panels and spectrum are resized by dragging, snap closed and are remembere
   expect((await box('main')).width).toBe(1400 - 380 - 560);
 
   // The spectrum: the border moves with the pointer and does not tune.
-  const top = (await box('main')).y;
+  const top = (await box('.plot')).y;
   const dial = await page.evaluate(() => phasent.settings.dialHz);
   await drag(600, top + 162, 0, 100);
   expect(await trace()).toBe(260);
@@ -581,9 +581,9 @@ test('panels and spectrum are resized by dragging, snap closed and are remembere
   await drag(600, top + 1, 0, 200);
   expect(await trace()).toBe(200);
   await drag(600, top + 200, 0, 2000);
-  expect(await trace()).toBe(Math.floor((await box('main')).height - 38 - 100));
+  expect(await trace()).toBe(Math.floor((await box('.plot')).height - 38 - 100));
   await page.setViewportSize({ width: 1400, height: 600 });
-  await expect.poll(() => page.evaluate(() => phasent.traceHeight())).toBe(Math.floor((await box('main')).height - 138));
+  await expect.poll(() => page.evaluate(() => phasent.traceHeight())).toBe(Math.floor((await box('.plot')).height - 138));
   await page.setViewportSize({ width: 1400, height: 800 });
   await expect.poll(() => page.evaluate(() => phasent.traceHeight())).toBe(await trace());
   await page.mouse.dblclick(600, top + (await trace()));

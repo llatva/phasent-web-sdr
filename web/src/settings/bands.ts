@@ -33,6 +33,9 @@ const TABLE = [
 
 export type Region = 0 | 1 | 2 | 3;
 
+/** The usual short name in MHz: 1.8, 3.5, 7, 14, 50. */
+export const bandMhz = (b: Band) => String(b.lo < 4e6 ? Math.floor(b.lo / 1e5) / 10 : Math.floor(b.lo / 1e6));
+
 /** Bands overlapping a range; region 0 means none. */
 export function bandsIn(region: Region, f0: number, f1: number): Band[] {
   if (region === 0) return [];

@@ -473,10 +473,10 @@ function createApp() {
     applyPreset(all.find((p) => p.hi - p.lo > width) ?? all[0]);
   }
 
-  /** Bands the connected radio can be tuned to. */
+  /** Bands with a button: those the chosen radio can reach, up to 6 m. */
   const bands = () => {
-    const { min, max } = custom() ? { min: 0, max: 2e9 } : TUNING_RANGE;
-    return radioOn() ? bandsIn(settings.bandRegion || 1, 0, 2e9).filter((b) => b.lo >= min && b.hi <= max) : [];
+    const min = custom() ? 0 : TUNING_RANGE.min;
+    return bandsIn(settings.bandRegion || 1, 0, 60e6).filter((b) => b.lo >= min);
   };
   const bandNow = () => bands().find((b) => settings.dialHz >= b.lo && settings.dialHz <= b.hi);
 
@@ -513,7 +513,7 @@ function createApp() {
   createEffect(() => engine.setParams(params()));
   createEffect(() => {
     const b = bandNow();
-    if (b && dialKnown()) setSettings('bandMemory', b.name, { hz: settings.dialHz, mode: settings.mode });
+    if (b && radioOn() && dialKnown()) setSettings('bandMemory', b.name, { hz: settings.dialHz, mode: settings.mode });
   });
   createEffect(() => {
     const { mid, span } = view();

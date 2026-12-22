@@ -155,22 +155,25 @@ test('band buttons tune the radio and return to the last frequency', async ({ pa
   const band = page.getByRole('group', { name: 'Band' });
   const now = () => page.evaluate(() => [radio.dial, phasent.settings.dialHz, phasent.settings.mode]);
   // The PhasentRX does not reach 160 and 80 m.
-  await expect(band.getByRole('button')).toHaveText(['60 m', '40 m', '30 m', '20 m', '17 m', '15 m', '12 m', '10 m', '6 m', '4 m']);
-  await expect(band.getByRole('button', { name: '40 m' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(band.getByRole('button')).toHaveText(['5', '7', '10', '14', '18', '21', '24', '28', '50']);
+  await expect(band.getByRole('button', { name: '7 MHz' })).toHaveAttribute('aria-pressed', 'true');
   await page.evaluate(() => (phasent.setMode('cw'), phasent.tune(7_012_000)));
   await page.waitForTimeout(400);
-  await band.getByRole('button', { name: '20 m' }).click();
+  await band.getByRole('button', { name: '14 MHz' }).click();
   await expect.poll(now).toEqual([14_200_000, 14_200_000, 'usb']);
   await page.evaluate(() => phasent.tune(14_300_000));
   await page.waitForTimeout(400);
-  await band.getByRole('button', { name: '40 m' }).click();
+  await band.getByRole('button', { name: '7 MHz' }).click();
   await expect.poll(now).toEqual([7_012_000, 7_012_000, 'cw']);
-  await band.getByRole('button', { name: '20 m' }).click();
+  await band.getByRole('button', { name: '14 MHz' }).click();
   await expect.poll(now).toEqual([14_300_000, 14_300_000, 'usb']);
   await page.screenshot({ path: 'test-results/bands.png' });
   for (const sel of ['.left', '.right']) expect(await page.locator(sel).evaluate((el) => el.scrollHeight - el.clientHeight), sel).toBe(0);
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(band).toHaveCount(0);
+  // Without a radio to tune, the buttons only show the bands.
+  await expect.poll(() => band.getByRole('button').evaluateAll((all) => all.every((b) => (b as HTMLButtonElement).disabled))).toBe(true);
+  await page.evaluate(() => phasent.setRadioKind('custom'));
+  await expect(band.getByRole('button')).toHaveText(['1.8', '3.5', '5', '7', '10', '14', '18', '21', '24', '28', '50']);
 });
 
 test('the frequency correction moves the signals, not the dial', async ({ page }) => {

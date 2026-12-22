@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULTS, filterPresets, fromJson, toJson, validFilter, type Settings } from './settings';
 import { MODES } from '../shared/types';
-import { bandsIn } from './bands';
+import { bandMhz, bandsIn } from './bands';
 import { contrast, gradientTexture, isTheme, THEMES, themeFromJson, themeToJson, type Theme, waterfallMarks } from './themes';
 
 const changed: Settings = { ...structuredClone(DEFAULTS), mode: 'cw', eq: [1, -2, 3, 0, 15], theme: 'night', dialHz: 7_030_000 };
@@ -66,6 +66,10 @@ describe('presets', () => {
       expect(all.some((p) => p.lo === DEFAULTS.filters[mode].lo && p.hi === DEFAULTS.filters[mode].hi), mode).toBe(true);
       all.reduce((a, b) => (expect(b.hi - b.lo).toBeGreaterThan(a.hi - a.lo), b));
     }
+  });
+
+  it('have the usual names in MHz', () => {
+    expect(([1, 2, 3] as const).map((r) => bandsIn(r, 0, 60e6).map(bandMhz).join(' '))).toEqual(Array(3).fill('1.8 3.5 5 7 10 14 18 21 24 28 50'));
   });
 
   it('start inside every band of every region', () => {

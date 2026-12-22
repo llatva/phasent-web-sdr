@@ -5,6 +5,7 @@ import { CwText } from './CwText';
 import { Dial } from './Dial';
 import { formatTime, MODE_NAMES, sUnits } from './format';
 import { ReceiverPanel, ViewPanel } from './Panel';
+import { bandMhz } from '../settings/bands';
 import { canInstall, install, update, updateReady } from '../offline';
 import { RadioSetup } from './RadioSetup';
 import { Splitter } from './Splitter';
@@ -94,15 +95,16 @@ export function Shell(props: { app: App }) {
         <ReceiverPanel app={app} />
       </Show>
       <main>
-        <Show when={app.bands().length}>
-          <div class="bands" role="group" aria-label="Band">
-            <For each={app.bands()}>
-              {(b) => (
-                <button aria-pressed={app.bandNow()?.name === b.name} title="Returns to your last frequency on this band" onClick={() => app.goBand(b)}>{b.name}</button>
-              )}
-            </For>
-          </div>
-        </Show>
+        <div class="bands" role="group" aria-label="Band">
+          <For each={app.bands()}>
+            {(b) => (
+              <button aria-label={`${bandMhz(b)} MHz, ${b.name}`} aria-pressed={app.bandNow()?.name === b.name} disabled={!app.radioOn()}
+                title={app.radioOn() ? `${b.name}: returns to your last frequency` : `${b.name}: connect a radio that the app can tune`}
+                onClick={() => app.goBand(b)}>{bandMhz(b)}</button>
+            )}
+          </For>
+          <span>MHz</span>
+        </div>
         <div class="plot">
           <Waterfall app={app} />
           <Show when={!app.running()}>

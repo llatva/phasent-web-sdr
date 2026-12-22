@@ -17,7 +17,7 @@ All signal processing runs on your computer (inside web browser); the server onl
 - Tuning over USB or CAT, and gain control of the PhasentRX
 - I/Q and audio recording, and playback of I/Q recordings
 - Bookmarks, amateur band markers, and predefined or custom themes
-- Band buttons that return to your last frequency and mode, for radios the app can tune
+- Band buttons in MHz, up to 6 m, that return to your last frequency and mode, for radios the app can tune
 - Can be installed, and works without internet
 - Settings kept in the browser, with export and import as a file
 
@@ -61,7 +61,7 @@ On Linux, your user needs access to the serial port (usually the `dialout` group
 | Pan | Drag |
 | Change the filter | Drag the passband edges in the spectrum |
 | Choose a filter width | The buttons under **Filter**; `F` steps to the next wider one |
-| Change band | The band buttons above the spectrum, when the app controls a radio |
+| Change band | The MHz buttons above the spectrum; greyed out until the app controls a radio |
 | Mode, mute | `1`–`6`, `M` |
 | Show or hide the panels | `R` receiver (left), `V` view (right), `P` both |
 | Resize the panels or the spectrum | Drag the border; all the way to the edge hides it, double-click resets it |
