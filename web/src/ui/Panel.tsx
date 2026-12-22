@@ -1,6 +1,6 @@
 import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { App } from '../app';
-import { DEFAULTS, EDGE_LIMIT, FFT_SIZES, fromJson, SQUELCH_OFF, STEPS, toJson, type AgcSpeed, type BlankerLevel } from '../settings/settings';
+import { DEFAULTS, EDGE_LIMIT, FFT_SIZES, filterPresets, fromJson, SQUELCH_OFF, STEPS, toJson, type AgcSpeed, type BlankerLevel } from '../settings/settings';
 import { Bookmarks } from './Bookmarks';
 import { Check, download, FileButton, Section, Select, Slider } from './controls';
 import { RadioSetup } from './RadioSetup';
@@ -29,7 +29,15 @@ export function ReceiverPanel(props: { app: App }) {
             onInput={(v) => set('cwPitch', v)} />
         </Show>
         <div class="row">
-          <button onClick={() => set('filters', s.mode, { ...DEFAULTS.filters[s.mode] })}>Reset filter</button>
+          <div class="joined" role="group" aria-label="Filter width">
+            <For each={filterPresets(s.mode)}>
+              {(p) => (
+                <button aria-pressed={app.filter().lo === p.lo && app.filter().hi === p.hi} title={`${p.lo} to ${p.hi} Hz. Key F: next width`} onClick={() => app.applyPreset(p)}>
+                  {p.name}
+                </button>
+              )}
+            </For>
+          </div>
           <Show when={s.mode === 'cw'}>
             <Check label="Decode Morse" checked={s.cwDecode} onChange={(v) => set('cwDecode', v)} />
           </Show>
@@ -93,7 +101,22 @@ export function ReceiverPanel(props: { app: App }) {
         </Show>
         <Slider label="S-meter calibration" min={-150} max={150} value={s.smeterOffset} text={`${s.smeterOffset} dB`} reset={0}
           onInput={(v) => set('smeterOffset', v)} />
-        <Check label="Correct I/Q balance automatically" checked={s.autoBalance} onChange={(v) => set('autoBalance', v)} />
+        <Check label="Correct I/Q balance automatically" checked={s.autoBalance} onChange={app.setAutoBalance} />
+        <Show when={!s.autoBalance}>
+          <Slider label="Q level" min={-3} max={3} step={0.01} value={s.balanceGainDb} text={`${s.balanceGainDb.toFixed(2)} dB`} reset={0}
+            onInput={(v) => set('balanceGainDb', v)} />
+          <Slider label="Q phase" min={-15} max={15} step={0.1} value={s.balancePhase} text={`${s.balancePhase.toFixed(1)}°`} reset={0}
+            onInput={(v) => set('balancePhase', v)} />
+        </Show>
+        <label class="select">
+          <span>Correction (ppm)</span>
+          <input inputMode="decimal" value={s.correctionPpm} title="Error of the radio's oscillator. Tune to a station of known frequency and raise this if its signal shows too low."
+            onChange={(e) => {
+              const ppm = Number(e.currentTarget.value.trim().replace(',', '.').replace('−', '-'));
+              if (Math.abs(ppm) <= 500) app.setCorrection(ppm);
+              e.currentTarget.value = String(s.correctionPpm);
+            }} />
+        </label>
         <Check label="Swap I and Q" checked={s.swapIq} onChange={app.setSwap} />
       </Section>
 

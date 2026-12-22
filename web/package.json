@@ -6,8 +6,9 @@
   "type": "module",
   "scripts": {
     "wasm": "bash ../scripts/build-wasm.sh",
-    "dev": "npm run wasm && vite",
-    "build": "npm run wasm && tsc --noEmit && vite build",
+    "notices": "node ../scripts/third-party-notices.mjs",
+    "dev": "npm run wasm && npm run notices && vite",
+    "build": "npm run wasm && npm run notices && tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

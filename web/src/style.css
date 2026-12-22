@@ -69,12 +69,22 @@ input[type='range'], input[type='checkbox'] { accent-color: var(--accent); margi
 .toggle:last-child { margin-left: auto; }
 .source + .toggle:last-child { margin-left: 0; }
 
-main { grid-area: main; position: relative; min-width: 0; min-height: 0; }
+main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.plot { flex: 1; position: relative; min-height: 0; }
+.bands { display: flex; gap: 4px; padding: 4px 10px; overflow-x: auto; scrollbar-width: none; background: var(--surface); border-bottom: 1px solid var(--line); }
+.bands button { flex: 1; padding: 2px 6px; min-height: 24px; }
+.bands button[aria-pressed='true'], .joined button[aria-pressed='true'] { background: var(--accent); color: var(--onAccent); border-color: var(--accent); }
+.joined { display: flex; }
+.joined button { padding-inline: 8px; margin-left: -1px; border-radius: 0; }
+.joined button:first-child { margin-left: 0; border-radius: 4px 0 0 4px; }
+.joined button:last-child { border-radius: 0 4px 4px 0; }
 .waterfall, .waterfall canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .waterfall { overflow: hidden; }
 .waterfall canvas + canvas { touch-action: none; }
 
-.start { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--bg); padding: 20px; }
+.start { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 14px; background: var(--bg); padding: 20px; overflow-y: auto; }
+.legal { display: flex; gap: 18px; margin: 10px 0 0; }
+.legal a { color: var(--dim); }
 .start .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .setup { width: 300px; padding: 0; }
 .primary { background: var(--accent); color: var(--onAccent); border-color: var(--accent); font-size: 16px; font-weight: 600; padding: 11px 24px; }
@@ -193,6 +203,7 @@ input[type='color'] { width: 28px; min-height: 24px; height: 24px; padding: 2px 
   .smeter { width: 165px; }
   .volume input { width: 70px; }
   select { padding-inline: 4px; }
+  .joined button { padding-inline: 5px; }
 }
 
 .setup .select select, .setup .select input { width: 190px; }

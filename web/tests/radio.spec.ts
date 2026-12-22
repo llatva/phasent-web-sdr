@@ -150,3 +150,36 @@ test('the status row shows the radio links, and notices when they are lost', asy
   await expect(light('IQ')).toHaveText(/Not connected/);
   await expect(light('IQ')).toHaveAttribute('data-state', 'off');
 });
+
+test('band buttons tune the radio and return to the last frequency', async ({ page }) => {
+  const band = page.getByRole('group', { name: 'Band' });
+  const now = () => page.evaluate(() => [radio.dial, phasent.settings.dialHz, phasent.settings.mode]);
+  // The PhasentRX does not reach 160 and 80 m.
+  await expect(band.getByRole('button')).toHaveText(['60 m', '40 m', '30 m', '20 m', '17 m', '15 m', '12 m', '10 m', '6 m', '4 m']);
+  await expect(band.getByRole('button', { name: '40 m' })).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => (phasent.setMode('cw'), phasent.tune(7_012_000)));
+  await page.waitForTimeout(400);
+  await band.getByRole('button', { name: '20 m' }).click();
+  await expect.poll(now).toEqual([14_200_000, 14_200_000, 'usb']);
+  await page.evaluate(() => phasent.tune(14_300_000));
+  await page.waitForTimeout(400);
+  await band.getByRole('button', { name: '40 m' }).click();
+  await expect.poll(now).toEqual([7_012_000, 7_012_000, 'cw']);
+  await band.getByRole('button', { name: '20 m' }).click();
+  await expect.poll(now).toEqual([14_300_000, 14_300_000, 'usb']);
+  await page.screenshot({ path: 'test-results/bands.png' });
+  for (const sel of ['.left', '.right']) expect(await page.locator(sel).evaluate((el) => el.scrollHeight - el.clientHeight), sel).toBe(0);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(band).toHaveCount(0);
+});
+
+test('the frequency correction moves the signals, not the dial', async ({ page }) => {
+  await page.evaluate(() => phasent.setCorrection(20));
+  expect(await state(page)).toMatchObject({ dial: 7_100_000, radio: 7_100_000 });
+  expect(await page.evaluate(() => phasent.centre())).toBeCloseTo(7_090_000 * 1.00002, 3);
+  await page.evaluate(() => phasent.tune(21_200_000));
+  await expect.poll(() => page.evaluate(() => radio.dial)).toBe(21_200_000);
+  expect(await page.evaluate(() => phasent.centre())).toBeCloseTo(21_190_000 * 1.00002, 3);
+  await page.evaluate(() => phasent.setCorrection(0));
+  expect(await page.evaluate(() => phasent.centre())).toBeCloseTo(21_190_000, 3);
+});

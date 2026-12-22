@@ -66,9 +66,10 @@ impl Spectrum {
     }
 
     /// Adds interleaved I/Q.
-    pub fn feed(&mut self, iq: &[f32]) {
+    /// `gain` and `phase` correct the I/Q balance: Q' = gain*Q + phase*I.
+    pub fn feed(&mut self, iq: &[f32], gain: f32, phase: f32) {
         for s in iq.chunks_exact(2) {
-            self.ring[self.pos] = Complex32::new(s[0], s[1]);
+            self.ring[self.pos] = Complex32::new(s[0], gain * s[1] + phase * s[0]);
             self.pos = (self.pos + 1) & (self.n - 1);
         }
     }
@@ -184,7 +185,7 @@ mod tests {
     fn tone_has_right_place_and_level() {
         let n = 4096;
         let mut s = Spectrum::new(n);
-        s.feed(&tone(n, 300.0, 0.1));
+        s.feed(&tone(n, 300.0, 0.1), 1.0, 0.0);
         s.compute(1.0, 0.0);
         let k = n / 2 + 300; // positive frequencies are on the right
         assert!((s.db[k] + 20.0).abs() < 0.05, "{}", s.db[k]);

@@ -6,14 +6,15 @@ A browser-based SDR receiver for the PhasentRX, which also works with other rece
 
 | Milestone | State |
 |---|---|
-| W1 Skeleton, rings, sources | Done, except CI |
+| W1 Skeleton, rings, sources | Done. CI is written but has not run on GitHub yet |
 | W2 Waterfall and spectrum | Done. 60 fps at 1400 × 800 on Intel UHD graphics; 2560 × 1440 not measured |
 | W3 Radio connection | USB audio and serial control work. Bulk USB is written against [docs/iq-protocol.md](docs/iq-protocol.md) but has no firmware to test with |
 | W4 SSB, CW, AM, filters, AGC, audio | Done, except the one-hour on-air test |
 | W5 | Done: synchronous AM, narrow FM, EQ, noise blanker, noise reduction, automatic notch |
 | W6 | Done: settings files, eleven themes with editor, bookmarks, band markers, I/Q and audio recording |
 | Other I/Q receivers | Done: any stereo audio input, tuned by hand or with `FA` CAT commands. Tested with simulated radios only |
-| W7, W8 | Not started |
+| W7 | Not started |
+| W8 | Offline install and licence notices done; accessibility review not started |
 | F1–F3 (firmware) | Not started. F1 blocks useful reception: half of the samples are missing |
 
 ## 1. Fix first: half of the I/Q stream is missing
@@ -44,7 +45,7 @@ Measured on 2026-12-22 with a connected PhasentRX (Linux, PipeWire 1.6.2, Chromi
 | Radio control | Frequency, I/Q mode and ADC gain over Web Serial; follows changes made on the radio |
 | Demodulators in 1.0 | USB, LSB, CW, AM, synchronous AM, narrow FM, digital modes |
 | Extras in 1.0 | Spectrum trace, I/Q record and playback, noise reduction, bookmarks and band plan |
-| Hosting | Static host with custom headers, installable and usable offline |
+| Hosting | GitHub Pages, installable and usable offline |
 | Audio output | System default, with a device picker |
 
 24-bit / 96 kHz was the original target. The codec's 12 MHz clock divided by 128 gives 93.75 kHz, so 96 kHz would need a different clock. It would add only 2.4 % bandwidth, so the plan keeps 93.75 kHz.
@@ -239,7 +240,7 @@ W1, W2 and most of W4 can be built with generated or recorded I/Q, so they do no
 - **Linux USB access:** needs a udev rule for the PhasentRX and access to its serial port.
 - **Chromium snap:** its USB and serial interfaces are currently not connected. Run `sudo snap connect chromium:raw-usb` and `sudo snap connect chromium:serial-port`, or use a non-snap Chrome.
 - **HTTPS** is required, except on `localhost`.
-- **Headers:** `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Without them there is no `SharedArrayBuffer`, and the app shows an explanation instead of starting.
+- **Headers:** `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Without them there is no `SharedArrayBuffer`. GitHub Pages cannot send them, so the service worker adds them, which takes one automatic reload on the first visit. If that fails, the app shows an explanation instead of starting.
 - **Privacy:** no analytics or uploads; I/Q and settings stay on the user's computer.
 
 ## 15. Main risks
@@ -254,5 +255,4 @@ W1, W2 and most of W4 can be built with generated or recorded I/Q, so they do no
 
 ## 16. Open questions
 
-1. Which static host and domain? Cloudflare Pages and Netlify both support the headers.
-2. Should the app update the radio's firmware? The plan assumes not.
+1. Should the app update the radio's firmware? The plan assumes not.

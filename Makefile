@@ -46,7 +46,7 @@ typecheck: wasm $(DEPS) ## Check the TypeScript types
 	cd web && npm run typecheck
 
 clean: ## Remove build output
-	rm -rf target web/dist web/src/wasm/dsp.wasm web/test-results web/playwright-report
+	rm -rf target web/dist web/src/wasm/dsp.wasm web/public/LICENSE.txt web/public/THIRD-PARTY-NOTICES.txt web/test-results web/playwright-report
 
 distclean: clean ## Also remove the installed web dependencies
 	rm -rf web/node_modules

@@ -57,7 +57,7 @@ function consume(): boolean {
   let added = false;
   while (iq.available() >= BLOCK) {
     iq.read(input, BLOCK);
-    dsp.spec_feed(BLOCK);
+    dsp.spec_feed(BLOCK, stats[Stat.BalanceGain] || 1, stats[Stat.BalancePhase]);
     sinceRow += BLOCK;
     if (sinceRow < hop) continue;
     sinceRow -= hop;

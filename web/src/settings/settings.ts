@@ -37,6 +37,13 @@ export interface Settings {
   /** dBFS; the lowest value means off. */
   squelch: number;
   autoBalance: boolean;
+  balanceGainDb: number;
+  /** Degrees. */
+  balancePhase: number;
+  /** Error of the radio's oscillator in millionths; positive if it runs fast. */
+  correctionPpm: number;
+  /** Where the user last was on each band. */
+  bandMemory: Record<string, BandMemory>;
   swapIq: boolean;
   eq: number[];
   blanker: BlankerLevel;
@@ -80,6 +87,11 @@ export interface Settings {
   openSections: SectionTitle[];
 }
 
+export interface BandMemory {
+  hz: number;
+  mode: Mode;
+}
+
 export type RadioKind = 'phasent' | 'custom';
 export type RadioControl = 'none' | 'cat';
 export const INPUT_RATES = [0, 44_100, 48_000, 96_000, 192_000] as const;
@@ -112,6 +124,10 @@ export const DEFAULTS: Settings = {
   volume: 0.5,
   squelch: SQUELCH_OFF,
   autoBalance: true,
+  balanceGainDb: 0,
+  balancePhase: 0,
+  correctionPpm: 0,
+  bandMemory: {},
   swapIq: false,
   eq: [0, 0, 0, 0, 0],
   blanker: 'off',
@@ -155,6 +171,23 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 
 /** Widest passband edge each mode's sample rate allows. */
 export const EDGE_LIMIT: Record<Mode, number> = { usb: 6000, lsb: 6000, cw: 1000, am: 7500, sam: 7500, nfm: 7500 };
+/** Widths to choose with one click. One of each mode's is the default. */
+export function filterPresets(mode: Mode): { name: string; lo: number; hi: number }[] {
+  const around = (hz: number, name: string) => ({ name, lo: -hz / 2, hi: hz / 2 });
+  switch (mode) {
+    case 'usb':
+    case 'lsb': {
+      const usb = [['1.8k', 400, 2200], ['2.2k', 300, 2500], ['2.6k', 200, 2800], ['3.5k', 100, 3600]] as const;
+      return usb.map(([name, lo, hi]) => (mode === 'usb' ? { name, lo, hi } : { name, lo: -hi, hi: -lo }));
+    }
+    case 'cw':
+      return [around(100, '100'), around(250, '250'), around(500, '500')];
+    case 'nfm':
+      return [around(8000, '8k'), around(12_000, '12k'), around(15_000, '15k')];
+    default:
+      return [around(6000, '6k'), around(9000, '9k'), around(12_000, '12k'), around(15_000, '15k')];
+  }
+}
 export const MIN_WIDTH = 50;
 /** The decimators are alias-free only up to this passband width. */
 export const maxWidth = (mode: Mode) => (mode === 'usb' || mode === 'lsb' ? 7000 : 2 * EDGE_LIMIT[mode]);
@@ -200,6 +233,11 @@ const CHECKS: { [K in keyof Settings]: Check<Settings[K]> } = {
   volume: num(0, 1),
   squelch: num(SQUELCH_OFF, 0),
   autoBalance: bool,
+  balanceGainDb: num(-3, 3),
+  balancePhase: num(-15, 15),
+  correctionPpm: num(-500, 500),
+  bandMemory: (v): v is Record<string, BandMemory> =>
+    isObject(v) && Object.values(v).every((m) => isObject(m) && num(0, 2e9)(m.hz) && oneOf(Object.keys(DEFAULTS.filters))(m.mode as string)),
   swapIq: bool,
   eq: (v): v is number[] => Array.isArray(v) && v.length === 5 && v.every(num(-15, 15)),
   blanker: oneOf(Object.keys(BLANKER) as BlankerLevel[]),

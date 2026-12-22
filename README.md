@@ -3,6 +3,8 @@
 Operate the PhasentRX or any other "soundcard" IQ SDR receiver in the browser. 
 All signal processing runs on your computer (inside web browser); the server only delivers the page.
 
+**[Open the web SDR](https://llatva.github.io/phasent-web-sdr/)** in Chrome, Edge or Chromium. No radio is needed to try the demo signals.
+
 ![Spectrum and waterfall between the receiver and view panels, with Morse decoded to text at the bottom](docs/screenshot.png)
 
 *The built-in demo signals, with a CW beacon being decoded.*
@@ -15,6 +17,8 @@ All signal processing runs on your computer (inside web browser); the server onl
 - Tuning over USB or CAT, and gain control of the PhasentRX
 - I/Q and audio recording, and playback of I/Q recordings
 - Bookmarks, amateur band markers, and predefined or custom themes
+- Band buttons that return to your last frequency and mode, for radios the app can tune
+- Can be installed, and works without internet
 - Settings kept in the browser, with export and import as a file
 
 It needs Chrome, Edge or Chromium on a desktop computer. The current PhasentRX firmware delivers only about half of its samples over USB audio, so its reception is distorted for now; the app shows a notice when this happens. See [PLAN.md](PLAN.md) for the design and status.
@@ -41,6 +45,8 @@ Choose **Custom** under **Radio**, on the start page or in the **Radio** section
 | Tuning: CAT, serial | For radios with the `FA` frequency command, as used by Kenwood, Elecraft and newer Yaesu models. The app tunes the radio and follows its dial |
 | Dial − LO | With CAT: how far the dial is above the middle of the I/Q signal, often 0 |
 
+If signals are not where they should be, enter the oscillator's error under **Correction (ppm)** in the **Radio** section. If strong signals leave a weak mirror image on the other side of the centre, turn off the automatic I/Q balance there and adjust **Q level** and **Q phase** until the image disappears.
+
 If signals appear mirrored around the centre, turn on **Swap I and Q** in the **Radio** section.
 
 On Linux, your user needs access to the serial port (usually the `dialout` group). The Chromium snap also needs `sudo snap connect chromium:serial-port`, and `chromium:raw-usb` for bulk USB.
@@ -54,6 +60,8 @@ On Linux, your user needs access to the serial port (usually the `dialout` group
 | Zoom | Scroll, the − and + buttons on the waterfall, or keys `+` and `-`; Shift + drag zooms to a range, **Full** or `0` shows everything |
 | Pan | Drag |
 | Change the filter | Drag the passband edges in the spectrum |
+| Choose a filter width | The buttons under **Filter**; `F` steps to the next wider one |
+| Change band | The band buttons above the spectrum, when the app controls a radio |
 | Mode, mute | `1`–`6`, `M` |
 | Show or hide the panels | `R` receiver (left), `V` view (right), `P` both |
 | Resize the panels or the spectrum | Drag the border; all the way to the edge hides it, double-click resets it |
@@ -69,6 +77,10 @@ I/Q recordings are stereo WAV files, I left and Q right. A name containing the f
 
 The band markers are for orientation; national rules differ.
 
+### Use it without internet
+
+After the first visit the app starts without a network. **Install app…** on the start page also gives it its own window and icon. When a new version has been downloaded, a notice offers to restart; otherwise it takes over once all of the app's windows have been closed.
+
 ## Develop
 
 ```bash
@@ -77,9 +89,11 @@ make test-browser   # real browser, includes a simulated radio
 make build          # release build in web/dist
 ```
 
-Run `make` for all targets. The version shown in the top row comes from [web/package.json](web/package.json). Playwright needs its browser once: `cd web && npx playwright install chromium`. Or set `CHROME` to the path of an installed one.
+Run `make` for all targets. The version shown in the top row comes from [web/package.json](web/package.json); [AGENTS.md](AGENTS.md) says when to raise it. Playwright needs its browser once: `cd web && npx playwright install chromium`. Or set `CHROME` to the path of an installed one.
 
-Deploy `web/dist` to any static host that sends the headers in [web/public/_headers](web/public/_headers). Cloudflare Pages and Netlify read that file directly.
+Every push to `main` is tested, built and published to [GitHub Pages](https://llatva.github.io/phasent-web-sdr/) by [this workflow](.github/workflows/pages.yml). In a fork, first set **Settings → Pages → Source** to **GitHub Actions**.
+
+`web/dist` also works on any other static host with HTTPS, in any folder. If the host does not send the headers in [web/public/_headers](web/public/_headers), the page reloads itself once on the first visit.
 
 The proposed firmware interface for full-bandwidth I/Q is in [docs/iq-protocol.md](docs/iq-protocol.md).
 
@@ -90,5 +104,7 @@ Copyright (C) 2026 Lasse Latva (OH3HZB)
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
 
 This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
+The licences of the included software are listed in `THIRD-PARTY-NOTICES.txt`, which the build creates and the start page links to.
 
 The retro themes use a widened version of the font VT323, made with [scripts/widen-retro-font.py](scripts/widen-retro-font.py), under the [SIL Open Font License](web/public/VT323-LICENSE.txt).

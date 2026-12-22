@@ -87,8 +87,18 @@ pub extern "C" fn rx_set_squelch(dbfs: f64) {
 }
 
 #[no_mangle]
-pub extern "C" fn rx_set_auto_balance(on: u32) {
-    rx().set_auto_balance(on != 0)
+pub extern "C" fn rx_set_balance(auto: u32, gain_db: f64, phase_deg: f64) {
+    rx().set_balance(auto != 0, gain_db, phase_deg)
+}
+
+#[no_mangle]
+pub extern "C" fn rx_balance_gain() -> f32 {
+    rx().balance().0
+}
+
+#[no_mangle]
+pub extern "C" fn rx_balance_phase() -> f32 {
+    rx().balance().1
 }
 
 #[no_mangle]
@@ -147,8 +157,8 @@ pub extern "C" fn spec_init(n: usize) {
 }
 
 #[no_mangle]
-pub extern "C" fn spec_feed(frames: usize) {
-    spec().feed(input(frames))
+pub extern "C" fn spec_feed(frames: usize, gain: f32, phase: f32) {
+    spec().feed(input(frames), gain, phase)
 }
 
 #[no_mangle]

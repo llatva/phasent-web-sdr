@@ -21,6 +21,9 @@ export const Stat = {
   RangeMax: 11,
   Trim: 12,
   SourceGaps: 13,
+  /** I/Q correction in use, for the waterfall. A gain of 0 means none yet. */
+  BalanceGain: 14,
+  BalancePhase: 15,
   COUNT: 16,
 } as const;
 
@@ -36,6 +39,9 @@ export interface DspParams {
   volume: number;
   squelchDbfs: number;
   autoBalance: boolean;
+  /** Fixed I/Q correction, used without the automatic one. */
+  balanceGainDb: number;
+  balancePhase: number;
   eq: number[];
   /** Noise blanker threshold, 0 = off. */
   blank: number;

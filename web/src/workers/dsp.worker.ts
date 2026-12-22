@@ -17,7 +17,7 @@ function apply(d: DspExports, p: DspParams): void {
   d.rx_set_agc(p.agcMs, p.manualDb);
   d.rx_set_volume(p.volume);
   d.rx_set_squelch(p.squelchDbfs);
-  d.rx_set_auto_balance(p.autoBalance ? 1 : 0);
+  d.rx_set_balance(p.autoBalance ? 1 : 0, p.balanceGainDb, p.balancePhase);
   d.rx_set_noise(p.blank, p.reductionDb, p.notch ? 1 : 0);
   p.eq.forEach((g, b) => d.rx_set_eq(b, g));
 }
@@ -92,6 +92,8 @@ self.onmessage = async (ev: MessageEvent<DspMessage>) => {
     busy += t1 - t0;
     stats[Stat.LevelDbfs] = d.rx_level();
     stats[Stat.Flags] = d.rx_flags();
+    stats[Stat.BalanceGain] = d.rx_balance_gain();
+    stats[Stat.BalancePhase] = d.rx_balance_phase();
     if (t1 - since > 500) {
       stats[Stat.DspLoad] = busy / (t1 - since);
       stats[Stat.AudioFillMs] = (fill / m.outRate) * 1000;

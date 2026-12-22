@@ -14,7 +14,9 @@ export interface DspExports {
   rx_set_eq(band: number, gainDb: number): void;
   rx_set_volume(v: number): void;
   rx_set_squelch(dbfs: number): void;
-  rx_set_auto_balance(on: number): void;
+  rx_set_balance(auto: number, gainDb: number, phaseDeg: number): void;
+  rx_balance_gain(): number;
+  rx_balance_phase(): number;
   rx_set_noise(blank: number, reductionDb: number, notch: number): void;
   rx_set_trim(trim: number): void;
   rx_level(): number;
@@ -24,7 +26,7 @@ export interface DspExports {
   rx_cw_text_ptr(): number;
   rx_cw_wpm(): number;
   spec_init(n: number): void;
-  spec_feed(frames: number): void;
+  spec_feed(frames: number, gain: number, phase: number): void;
   spec_compute(avg: number, decay: number): void;
   spec_levels(): number;
   spec_floor(): number;

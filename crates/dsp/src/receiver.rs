@@ -316,8 +316,13 @@ impl Receiver {
         self.squelch = if dbfs <= -200.0 { 0.0 } else { 10f64.powf(dbfs / 10.0) as f32 };
     }
 
-    pub fn set_auto_balance(&mut self, on: bool) {
-        self.front.set_auto(on);
+    /// See `FrontEnd::set_balance`.
+    pub fn set_balance(&mut self, auto: bool, gain_db: f64, phase_deg: f64) {
+        self.front.set_balance(auto, gain_db, phase_deg);
+    }
+
+    pub fn balance(&self) -> (f32, f32) {
+        self.front.balance()
     }
 
     pub fn set_trim(&mut self, trim: f64) {
@@ -593,9 +598,9 @@ mod tests {
 
     #[test]
     fn auto_balance_removes_the_image() {
-        let image = |auto: bool| {
+        let image = |auto: bool, gain_db: f64, phase_deg: f64| {
             let mut rx = Receiver::new(FS, OUT);
-            rx.set_auto_balance(auto);
+            rx.set_balance(auto, gain_db, phase_deg);
             rx.set_offset(-12000.0);
             rx.set_agc(0.0, 0.0);
             rx.set_volume(1.0);
@@ -607,8 +612,11 @@ mod tests {
             });
             db(amp(&a[a.len() * 3 / 4..], 1000.0))
         };
-        let (off, on) = (image(false), image(true));
+        let (off, on) = (image(false, 0.0, 0.0), image(true, 0.0, 0.0));
         assert!(off > -50.0 && on < off - 35.0, "{off} {on}");
+        // By hand: 0.9 is -0.915 dB.
+        let hand = image(false, 0.915, 5.0);
+        assert!(hand < off - 35.0, "{off} {hand}");
     }
 
     /// Repeatable white noise, uniform in -1..1.

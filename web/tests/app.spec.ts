@@ -488,6 +488,64 @@ test('decodes Morse to text above the status row', async ({ page, context }) => 
   await expect(cw).toHaveCount(0);
 });
 
+test('filter widths are one click or key away', async ({ page }) => {
+  const group = page.getByRole('group', { name: 'Filter width' });
+  const filter = () => page.evaluate(() => ({ ...phasent.filter() }));
+  await expect(group.getByRole('button', { name: '2.6k' })).toHaveAttribute('aria-pressed', 'true');
+  await group.getByRole('button', { name: '1.8k' }).click();
+  expect(await filter()).toEqual({ lo: 400, hi: 2200 });
+  await page.keyboard.press('f');
+  expect(await filter()).toEqual({ lo: 300, hi: 2500 });
+  for (let k = 0; k < 3; k++) await page.keyboard.press('f');
+  expect(await filter()).toEqual({ lo: 400, hi: 2200 });
+  await page.evaluate(() => phasent.setMode('lsb'));
+  await group.getByRole('button', { name: '1.8k' }).click();
+  expect(await filter()).toEqual({ lo: -2200, hi: -400 });
+  await page.evaluate(() => phasent.setMode('cw'));
+  await expect(group.getByRole('button', { name: '500' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the I/Q balance set by hand is seen in the waterfall', async ({ page }) => {
+  await demo(page);
+  await page.evaluate((hz) => phasent.tune(hz), CENTRE);
+  // Where the mirror image of the drifting signal would be, which is empty.
+  const mirror = async () => {
+    const c = await columns(page);
+    const at = (hz: number) => Math.round((hz / 93750 + 0.5) * c.length);
+    return Math.max(...c.slice(at(-SIGNALS.drift - 3500), at(-SIGNALS.drift + 1500)));
+  };
+  const clean = await mirror();
+  await page.evaluate(() => phasent.setAutoBalance(false));
+  // A good signal needs next to no correction.
+  expect(Math.abs(await page.evaluate(() => phasent.settings.balancePhase))).toBeLessThanOrEqual(0.2);
+  await page.evaluate(() => phasent.setSettings('balancePhase', 12));
+  await page.waitForTimeout(2000);
+  expect(await mirror()).toBeGreaterThan(clean + 40);
+  await page.evaluate(() => phasent.setSettings('balancePhase', 0));
+  await page.waitForTimeout(2000);
+  expect(await mirror()).toBeLessThan(clean + 20);
+});
+
+test('starts and works without a network, with all licences', async ({ page, context }) => {
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r));
+  });
+  await context.setOffline(true);
+  await page.reload();
+  expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
+  await page.evaluate(() => phasent.setSettings('theme', 'retroColor'));
+  await demo(page);
+  expect(await page.evaluate((k) => phasent.engine.stats[k], Stat.DspLoad)).toBeGreaterThan(0);
+  const text = (f: string) => page.evaluate(async (u) => (await fetch(u)).text(), f);
+  expect(await text('LICENSE.txt')).toContain('GNU GENERAL PUBLIC LICENSE');
+  const notices = await text('THIRD-PARTY-NOTICES.txt');
+  for (const name of ['solid-js', 'rustfft', 'transpose', 'VT323', 'Rust standard library']) expect(notices).toContain(name);
+  const icons = await page.evaluate(async () => (await (await fetch('manifest.webmanifest')).json()).icons.map((i: { src: string }) => i.src));
+  for (const src of icons) expect(await page.evaluate(async (u) => (await fetch(u)).ok, src)).toBe(true);
+  await context.setOffline(false);
+});
+
 test('panels and spectrum are resized by dragging, snap closed and are remembered', async ({ page }) => {
   await demo(page);
   const box = async (sel: string) => (await page.locator(sel).boundingBox())!;

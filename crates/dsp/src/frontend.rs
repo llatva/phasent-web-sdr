@@ -33,12 +33,20 @@ impl FrontEnd {
         }
     }
 
-    pub fn set_auto(&mut self, on: bool) {
-        self.auto = on;
-        if !on {
-            self.gain = 1.0;
-            self.phase = 0.0;
+    /// Automatic correction, or a fixed one: `gain_db` more Q, and Q moved by
+    /// `phase_deg` against I.
+    pub fn set_balance(&mut self, auto: bool, gain_db: f64, phase_deg: f64) {
+        self.auto = auto;
+        if !auto {
+            let p = phase_deg.to_radians();
+            self.gain = (10f64.powf(gain_db / 20.0) / p.cos()) as f32;
+            self.phase = -p.tan() as f32;
         }
+    }
+
+    /// The correction in use, as the factors in Q' = gain*Q + phase*I.
+    pub fn balance(&self) -> (f32, f32) {
+        (self.gain, self.phase)
     }
 
     #[inline(always)]

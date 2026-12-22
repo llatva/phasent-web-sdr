@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULTS, fromJson, toJson, type Settings } from './settings';
+import { DEFAULTS, filterPresets, fromJson, toJson, validFilter, type Settings } from './settings';
+import { MODES } from '../shared/types';
 import { bandsIn } from './bands';
 import { contrast, gradientTexture, isTheme, THEMES, themeFromJson, themeToJson, type Theme, waterfallMarks } from './themes';
 
@@ -57,6 +58,22 @@ describe('settings file', () => {
   });
 });
 
+describe('presets', () => {
+  it('are valid, get wider, and include the default filter', () => {
+    for (const mode of MODES) {
+      const all = filterPresets(mode);
+      expect(all.every((p) => validFilter(mode, p.lo, p.hi)), mode).toBe(true);
+      expect(all.some((p) => p.lo === DEFAULTS.filters[mode].lo && p.hi === DEFAULTS.filters[mode].hi), mode).toBe(true);
+      all.reduce((a, b) => (expect(b.hi - b.lo).toBeGreaterThan(a.hi - a.lo), b));
+    }
+  });
+
+  it('start inside every band of every region', () => {
+    for (const region of [1, 2, 3] as const)
+      for (const b of bandsIn(region, 0, 2e9)) expect(b.start.hz > b.lo && b.start.hz < b.hi, `${b.name} ${region}`).toBe(true);
+  });
+});
+
 describe('themes', () => {
   it('keep their font, and need none', () => {
     const retro = THEMES.retro as Theme;
@@ -103,6 +120,6 @@ describe('band plan', () => {
   it('depends on the region', () => {
     const at = (r: 0 | 1 | 2) => bandsIn(r, 7_250_000, 7_350_000).map((b) => b.name);
     expect([at(0), at(1), at(2)]).toEqual([[], [], ['40 m']]);
-    expect(bandsIn(1, 13_950_000, 14_050_000)).toEqual([{ name: '20 m', lo: 14_000_000, hi: 14_350_000 }]);
+    expect(bandsIn(1, 13_950_000, 14_050_000)).toMatchObject([{ name: '20 m', lo: 14_000_000, hi: 14_350_000 }]);
   });
 });

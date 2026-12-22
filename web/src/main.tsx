@@ -1,6 +1,7 @@
 import { render } from 'solid-js/web';
 import './style.css';
 import { makeApp } from './app';
+import { reloadIsolated, startOffline } from './offline';
 import { Shell } from './ui/Shell';
 
 const root = document.getElementById('app')!;
@@ -11,7 +12,14 @@ const missing = [
   !('waitAsync' in Atomics) && 'This browser has no Atomics.waitAsync.',
 ].filter((m): m is string => m !== false);
 
-if (missing.length) {
+// Where only the headers are missing, one reload can fix it.
+const preparing = !crossOriginIsolated && missing.length === 1;
+if (preparing) root.textContent = 'Preparing the first start…';
+
+if (preparing && (await reloadIsolated())) {
+  // The page is about to load again.
+} else if (missing.length) {
+  root.textContent = '';
   render(
     () => (
       <main class="unsupported">
@@ -23,6 +31,7 @@ if (missing.length) {
     root,
   );
 } else {
+  startOffline();
   const app = makeApp();
   // For the browser tests and for debugging from the console.
   Object.assign(globalThis, { phasent: app });

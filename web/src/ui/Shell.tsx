@@ -5,6 +5,7 @@ import { CwText } from './CwText';
 import { Dial } from './Dial';
 import { formatTime, MODE_NAMES, sUnits } from './format';
 import { ReceiverPanel, ViewPanel } from './Panel';
+import { canInstall, install, update, updateReady } from '../offline';
 import { RadioSetup } from './RadioSetup';
 import { Splitter } from './Splitter';
 import { StatusBar } from './StatusBar';
@@ -27,6 +28,7 @@ export function Shell(props: { app: App }) {
       '-': () => app.zoom(1 / 1.5),
       '0': () => app.setView(0, app.rate()),
       b: () => app.addBookmark(''),
+      f: app.nextPreset,
       m: () => app.setMuted(!app.muted()),
       r: () => app.setSettings('leftOpen', (v) => !v),
       v: () => app.setSettings('rightOpen', (v) => !v),
@@ -92,18 +94,29 @@ export function Shell(props: { app: App }) {
         <ReceiverPanel app={app} />
       </Show>
       <main>
-        <Waterfall app={app} />
-        <Show when={!app.running()}>
-          <Start app={app} />
+        <Show when={app.bands().length}>
+          <div class="bands" role="group" aria-label="Band">
+            <For each={app.bands()}>
+              {(b) => (
+                <button aria-pressed={app.bandNow()?.name === b.name} title="Returns to your last frequency on this band" onClick={() => app.goBand(b)}>{b.name}</button>
+              )}
+            </For>
+          </div>
         </Show>
-        <div class="bottom">
-          <Show when={app.running()}>
-            <Zoom app={app} />
+        <div class="plot">
+          <Waterfall app={app} />
+          <Show when={!app.running()}>
+            <Start app={app} />
           </Show>
-          <Notices app={app} />
-          <Show when={app.running() && app.settings.mode === 'cw' && app.settings.cwDecode}>
-            <CwText app={app} />
-          </Show>
+          <div class="bottom">
+            <Show when={app.running()}>
+              <Zoom app={app} />
+            </Show>
+            <Notices app={app} />
+            <Show when={app.running() && app.settings.mode === 'cw' && app.settings.cwDecode}>
+              <CwText app={app} />
+            </Show>
+          </div>
         </div>
       </main>
       <Splitter app={app} side="left" />
@@ -167,6 +180,9 @@ function Start(props: { app: App }) {
       <div class="row">
         <button disabled={props.app.busy()} onClick={() => void props.app.demo()}>Demo signals</button>
         <button disabled={props.app.busy()} onClick={() => picker.click()}>Open I/Q recording…</button>
+        <Show when={canInstall()}>
+          <button title="Opens in its own window and works without a network" onClick={() => void install()}>Install app…</button>
+        </Show>
         <Show when={navigator.usb && !props.app.custom()}>
           <button disabled={props.app.busy()} title="Needs firmware with the bulk I/Q interface" onClick={() => void props.app.connectBulk()}>
             Bulk USB…
@@ -179,6 +195,11 @@ function Start(props: { app: App }) {
           e.currentTarget.value = '';
           if (f) void props.app.openFile(f);
         }} />
+      <p class="legal">
+        <a href="LICENSE.txt" target="_blank">GPL licence</a>
+        <a href="THIRD-PARTY-NOTICES.txt" target="_blank">Third-party licences</a>
+        <a href="https://github.com/llatva/phasent-web-sdr" target="_blank" rel="noreferrer">Source code</a>
+      </p>
     </div>
   );
 }
@@ -193,6 +214,11 @@ function Notices(props: { app: App }) {
   onCleanup(() => clearInterval(timer));
   return (
     <div class="notices" role="status">
+      <Show when={updateReady()}>
+        <p class="quiet">
+          A new version is ready. <button onClick={update}>Restart now</button>
+        </p>
+      </Show>
       <Show when={props.app.message()}>
         <p>
           {props.app.message()} <button onClick={() => props.app.setMessage('')}>Dismiss</button>

@@ -3,7 +3,8 @@ import { batch, createEffect, createRoot, createSignal } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
 import { Engine } from './engine';
 import { LO_OFFSET_HZ, PHASENT_USB, Radio, TUNING_RANGE, type RadioEvent } from './radio/serial';
-import { AGC_MS, BLANKER, load, MIN_WIDTH, EDGE_LIMIT, maxWidth, save, TRACE_MAX, SQUELCH_OFF, type Bookmark, type RadioKind, type Settings } from './settings/settings';
+import { bandsIn, type Band } from './settings/bands';
+import { AGC_MS, BLANKER, filterPresets, load, MIN_WIDTH, EDGE_LIMIT, maxWidth, save, TRACE_MAX, SQUELCH_OFF, type Bookmark, type RadioKind, type Settings } from './settings/settings';
 import { applyTheme, findTheme, gradientTexture, isPredefined, rgb, type Theme } from './settings/themes';
 import { Stat, type CwEvent, type DspParams, type Mode, type RecordKind } from './shared/types';
 import { MODE_NAMES } from './ui/format';
@@ -38,6 +39,8 @@ function createApp() {
   const [radioOn, setRadioOn] = createSignal(false);
   /** The radio has answered since the port was opened. */
   const [radioHeard, setRadioHeard] = createSignal(false);
+  /** The radio has told its frequency, so the dial is no longer a leftover. */
+  const [dialKnown, setDialKnown] = createSignal(false);
   const [muted, setMuted] = createSignal(false);
   const [recording, setRecording] = createSignal<Recording>();
   /** Result of the last recording. */
@@ -48,7 +51,9 @@ function createApp() {
   const fixed = () => custom() && settings.customControl === 'none';
   /** Dial minus local oscillator of the radio. */
   const loOffset = () => (!custom() ? LO_OFFSET_HZ : fixed() ? 0 : settings.customOffsetHz);
-  const radioCentre = (dial: number) => (fixed() ? settings.customCentreHz : dial - loOffset());
+  /** True frequency of an oscillator that should run at `hz`. */
+  const corrected = (hz: number) => hz * (1 + settings.correctionPpm / 1e6);
+  const radioCentre = (dial: number) => corrected(fixed() ? settings.customCentreHz : dial - loOffset());
   const [centre, setCentreSignal] = createSignal(radioCentre(settings.dialHz));
   /** Visible part of the band, relative to its centre. */
   const [view, setViewSignal] = createSignal({ mid: 0, span: 93_750 });
@@ -68,7 +73,7 @@ function createApp() {
       setMessage(text);
       if (/disconnected|no longer connected|changed its sample rate/.test(text)) void stop();
     },
-    onCentre: (hz) => setCentre(hz),
+    onCentre: (hz) => setCentre(corrected(hz)),
     onRecord: (e) => {
       if (e.type === 'progress') {
         setRecording((r) => r && { ...r, ...e });
@@ -119,6 +124,8 @@ function createApp() {
     volume: muted() ? 0 : settings.volume ** 2 * 2,
     squelchDbfs: settings.squelch <= SQUELCH_OFF ? -999 : settings.squelch,
     autoBalance: settings.autoBalance,
+    balanceGainDb: settings.balanceGainDb,
+    balancePhase: settings.balancePhase,
     eq: [...settings.eq],
     blank: BLANKER[settings.blanker],
     reductionDb: settings.reductionDb,
@@ -187,6 +194,7 @@ function createApp() {
         setCentre(radioCentre(e.hz));
       });
     }
+    if (e.type === 'frequency') setDialKnown(true);
   }
 
   const isPhasentPort = (p: SerialPort) => {
@@ -242,9 +250,9 @@ function createApp() {
     const moved = hz - settings.customCentreHz;
     batch(() => {
       setSettings('customCentreHz', hz);
-      if (!running()) setCentre(hz);
+      if (!running()) setCentre(corrected(hz));
       if (running()?.kind !== 'audio') return;
-      setCentre(hz);
+      setCentre(corrected(hz));
       setSettings('dialHz', (dial) => Math.max(0, dial + moved));
     });
   }
@@ -259,6 +267,7 @@ function createApp() {
     radioHz = undefined;
     const port = await findPort();
     setRadioHeard(false);
+    setDialKnown(false);
     radio = await Radio.open(port, onRadio, () => {
       radio = undefined;
       setRadioOn(false);
@@ -430,6 +439,56 @@ function createApp() {
     });
   }
 
+  /** The dial keeps its frequency; the signals move to their true place. */
+  function setCorrection(ppm: number): void {
+    const before = corrected(1);
+    setSettings('correctionPpm', ppm);
+    const kind = running()?.kind;
+    if (kind !== 'generator' && kind !== 'file') setCentre((centre() / before) * corrected(1));
+  }
+
+  function setAutoBalance(on: boolean): void {
+    const { [Stat.BalanceGain]: gain, [Stat.BalancePhase]: phase } = engine.stats;
+    batch(() => {
+      // Manual adjustment starts from what the automatic one has found.
+      if (!on && running() && gain > 0 && !settings.balanceGainDb && !settings.balancePhase) {
+        const p = Math.atan(-phase);
+        setSettings({
+          balancePhase: Math.max(-15, Math.min(15, Math.round((p * 1800) / Math.PI) / 10)),
+          balanceGainDb: Math.max(-3, Math.min(3, Math.round(2000 * Math.log10(gain * Math.cos(p))) / 100)),
+        });
+      }
+      setSettings('autoBalance', on);
+    });
+  }
+
+  function applyPreset(p: { lo: number; hi: number }): void {
+    setSettings('filters', settings.mode, { lo: p.lo, hi: p.hi });
+  }
+
+  /** The next wider preset, then the narrowest again. */
+  function nextPreset(): void {
+    const all = filterPresets(settings.mode);
+    const width = filter().hi - filter().lo;
+    applyPreset(all.find((p) => p.hi - p.lo > width) ?? all[0]);
+  }
+
+  /** Bands the connected radio can be tuned to. */
+  const bands = () => {
+    const { min, max } = custom() ? { min: 0, max: 2e9 } : TUNING_RANGE;
+    return radioOn() ? bandsIn(settings.bandRegion || 1, 0, 2e9).filter((b) => b.lo >= min && b.hi <= max) : [];
+  };
+  const bandNow = () => bands().find((b) => settings.dialHz >= b.lo && settings.dialHz <= b.hi);
+
+  function goBand(b: Band): void {
+    const m = settings.bandMemory[b.name];
+    const to = m && m.hz >= b.lo && m.hz <= b.hi ? { ...m } : b.start;
+    batch(() => {
+      setMode(to.mode);
+      tune(to.hz);
+    });
+  }
+
   function setGain(db: number): void {
     setSettings('gainDb', db);
     void radio?.setGain(db);
@@ -452,6 +511,10 @@ function createApp() {
   }
 
   createEffect(() => engine.setParams(params()));
+  createEffect(() => {
+    const b = bandNow();
+    if (b && dialKnown()) setSettings('bandMemory', b.name, { hz: settings.dialHz, mode: settings.mode });
+  });
   createEffect(() => {
     const { mid, span } = view();
     engine.setView(centre() + mid - span / 2, centre() + mid + span / 2);
@@ -490,7 +553,7 @@ function createApp() {
     settings, setSettings, running, busy, message, setMessage, radioOn, radioHeard, cwText, cwWpm, clearCwText: () => setCwText(''), muted, setMuted, centre, view, setView, zoom, engine,
     recording, recorded, folder, chooseFolder, record, stopRecording: () => engine.stopRecording(),
     addBookmark, recall, removeBookmark, renameBookmark, theme, addTheme, editTheme, removeTheme, scaleHeight, setPlotHeight, maxTrace, traceHeight,
-    rate, filter, tune, retune, setMode, setFilter, setGain, setSwap, replaceSettings, setRadioKind, setCustom, setCustomCentre, setCustomOffset, choosePort, custom, fixed, demo, openFile, connect, connectBulk, stop,
+    rate, filter, tune, retune, setMode, setFilter, applyPreset, nextPreset, bands, bandNow, goBand, setCorrection, setAutoBalance, setGain, setSwap, replaceSettings, setRadioKind, setCustom, setCustomCentre, setCustomOffset, choosePort, custom, fixed, demo, openFile, connect, connectBulk, stop,
     /** Tells the app what the dial shows when there is no serial link. */
     setRadioDial: (hz: number) => batch(() => { setCentre(radioCentre(hz)); setSettings('dialHz', hz); }),
   };
