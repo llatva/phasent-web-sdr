@@ -1,4 +1,4 @@
-# Phasent web SDR by Lasse OH3HZB
+# Phasent web browser SDR by Lasse OH3HZB
 
 Operate the PhasentRX SDR receiver in the browser. 
 All signal processing runs on your computer (inside web browser); the server only delivers the page.
