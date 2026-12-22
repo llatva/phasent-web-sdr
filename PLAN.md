@@ -11,7 +11,7 @@ A browser-based SDR receiver for the PhasentRX. It reads I/Q over USB, shows a l
 | W3 Radio connection | USB audio and serial control work. Bulk USB is written against [docs/iq-protocol.md](docs/iq-protocol.md) but has no firmware to test with |
 | W4 SSB, CW, AM, filters, AGC, audio | Done, except the one-hour on-air test |
 | W5 | Done: synchronous AM, narrow FM, EQ, noise blanker, noise reduction, automatic notch |
-| W6 | Done: settings files, themes with editor, bookmarks, band markers, I/Q and audio recording |
+| W6 | Done: settings files, eight themes with editor, bookmarks, band markers, I/Q and audio recording |
 | W7, W8 | Not started |
 | F1–F3 (firmware) | Not started. F1 blocks useful reception: half of the samples are missing |
 
@@ -153,7 +153,7 @@ Broadcast FM is out of scope: its roughly 200 kHz channel is wider than the rece
 - The spectrum trace above has averaging and peak hold. Bookmarks and band edges are drawn as overlays.
 - Handle a lost WebGL context by rebuilding the textures and continuing.
 
-Layout: the waterfall fills the window. A slim top bar has frequency, mode and S-meter; a collapsible side panel holds everything else. Main functions have keyboard shortcuts.
+Layout: the waterfall fills the window. A slim top bar has frequency, mode and S-meter; two collapsible side panels hold everything else: receiving on the left (filter, audio, noise, radio, bookmarks, recording), look and feel plus the app itself on the right (display, theme, settings file, diagnostics). Main functions have keyboard shortcuts.
 
 ## 9. Settings, themes and recordings
 
@@ -164,7 +164,7 @@ Layout: the waterfall fills the window. A slim top bar has frequency, mode and S
 
 **Themes**
 - A theme sets both the UI colours and the waterfall gradient.
-- Predefined: Phasent Dark, Light, Classic Blue, Viridis, Night Red and High Contrast.
+- Predefined: Phasent Dark, Light, Classic Blue, Viridis, Night Red, and three high contrast themes: Contrast Yellow, Orange and Green. Light uses the classic waterfall colours.
 - Users can copy a theme, edit it and share it as JSON.
 
 **Recordings**

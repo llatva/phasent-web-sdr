@@ -1,6 +1,7 @@
 import { createEffect, createSignal, onCleanup, onMount } from 'solid-js';
 import type { App } from '../app';
 import { bandsIn } from '../settings/bands';
+import { waterfallMarks } from '../settings/themes';
 import type { Bookmark } from '../settings/settings';
 import { Stat } from '../shared/types';
 import { formatHz, tickStep } from './format';
@@ -50,6 +51,7 @@ export function Waterfall(props: { app: App }) {
     const { w, h, dpr } = size();
     const s = app.settings;
     const { ui, scheme } = app.theme();
+    const marks = waterfallMarks(app.theme());
     const SCALE_HEIGHT = app.scaleHeight();
     const [pw, ph] = [Math.round(w * dpr), Math.round(h * dpr)];
     if (overlay.width !== pw || overlay.height !== ph) [overlay.width, overlay.height] = [pw, ph];
@@ -82,14 +84,17 @@ export function Waterfall(props: { app: App }) {
     c.fillStyle = scheme === 'dark' ? '#ffffff' : '#000000';
     c.globalAlpha = 0.11;
     c.fillRect(a, 0, Math.max(1, b - a), top);
-    c.globalAlpha = 0.05;
+    c.fillStyle = marks.plain;
+    c.globalAlpha = 0.09;
     c.fillRect(a, top + SCALE_HEIGHT, Math.max(1, b - a), h);
     c.fillStyle = ui.accent;
     c.globalAlpha = 0.6;
     for (const x of [a, b]) c.fillRect(Math.round(x), 0, 1, top);
     c.globalAlpha = 1;
     const dial = xOf(s.dialHz);
-    c.fillRect(Math.round(dial), 0, 1, h);
+    c.fillRect(Math.round(dial), 0, 1, top);
+    c.fillStyle = marks.dial;
+    c.fillRect(Math.round(dial), top + SCALE_HEIGHT, 1, h);
 
     // Frequency scale.
     c.fillStyle = ui.surface;
@@ -132,7 +137,9 @@ export function Waterfall(props: { app: App }) {
     if (hx !== undefined) {
       c.globalAlpha = 0.5;
       c.fillStyle = ui.text;
-      c.fillRect(Math.round(hx), 0, 1, h);
+      c.fillRect(Math.round(hx), 0, 1, top);
+      c.fillStyle = marks.plain;
+      c.fillRect(Math.round(hx), top + SCALE_HEIGHT, 1, h);
       c.globalAlpha = 1;
       const text = formatHz(hzAt(hx));
       const tw = c.measureText(text).width + 12;

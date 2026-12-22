@@ -214,7 +214,7 @@ export class Scene {
     gl.uniform1f(w.at('uMin'), o.min);
     gl.uniform1f(w.at('uMax'), o.max);
     gl.uniform1f(w.at('uCanvasH'), height);
-    gl.uniform3f(w.at('uBackground'), ...config.background);
+    gl.uniform3f(w.at('uBackground'), ...config.waterfallBackground);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     if (traceH <= 0 || this.count === 0) return;

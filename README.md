@@ -22,11 +22,12 @@ On Linux, your user needs access to the serial port (usually the `dialout` group
 | Set the frequency | Scroll or click a digit; double-click or type to enter kHz |
 | Zoom and pan | Scroll; drag |
 | Change the filter | Drag the passband edges in the spectrum |
-| Mode, mute, panel | `1`–`6`, `M`, `P` |
-| Bookmark | `B`, or **Bookmarks** in the panel; click its label in the spectrum to return |
-| Reduce noise | **Noise** in the panel: noise reduction for hiss, blanker for clicks, notch for whistles |
-| Record | **Record** in the panel, I/Q or audio, into a folder you choose |
-| Make a theme | **Theme** in the panel, then **Customise** |
+| Mode, mute | `1`–`6`, `M` |
+| Show or hide the panels | `R` receiver (left), `V` view (right), `P` both |
+| Bookmark | `B`, or **Bookmarks** on the left; click its label in the spectrum to return |
+| Reduce noise | **Noise** on the left: noise reduction for hiss, blanker for clicks, notch for whistles |
+| Record | **Record** on the left, I/Q or audio, into a folder you choose |
+| Make a theme | **Theme** on the right, then **Customise** |
 
 I/Q recordings are stereo WAV files, I left and Q right. A name containing the frequency, such as `band_7050000Hz.wav`, sets the scale; the app's own recordings also carry it inside the file. Recordings are only saved when they are stopped, so do not close the tab first.
 

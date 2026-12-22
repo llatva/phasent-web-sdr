@@ -67,6 +67,12 @@ test('draws signals at their frequency, also when zoomed', async ({ page }) => {
   expect(peakNear(c, at(SIGNALS.am + 300), 3)).toBeLessThan(quiet + 30);
 });
 
+/**
+ * Clock correction may shift pitch by 0.6 % while a busy computer refills the
+ * audio queue: 9 Hz at 1500 Hz, plus the 4 Hz steps of the search below.
+ */
+const PITCH_TOLERANCE = 14;
+
 /** Plays for a while and returns the strongest frequency in the audio ring. */
 const heard = (page: Page) =>
   page.evaluate(async () => {
@@ -102,11 +108,11 @@ test('demodulates AM, SAM and FM to the right tone', async ({ page }) => {
   ] as const) {
     await page.evaluate(([m, hz]) => (phasent.setMode(m), phasent.tune(hz)), [mode, CENTRE + at] as const);
     const got = await heard(page);
-    expect(Math.abs(got.hz - tone), `${mode}: ${JSON.stringify(got)}`).toBeLessThan(8);
+    expect(Math.abs(got.hz - tone), `${mode}: ${JSON.stringify(got)}`).toBeLessThan(PITCH_TOLERANCE);
     expect(got.amp).toBeGreaterThan(0.01);
   }
   await page.evaluate((hz) => (phasent.setMode('usb'), phasent.tune(hz)), CENTRE + SIGNALS.am - 1500);
-  expect(Math.abs((await heard(page)).hz - 1500)).toBeLessThan(8);
+  expect(Math.abs((await heard(page)).hz - 1500)).toBeLessThan(PITCH_TOLERANCE);
   await expect(page.locator('.smeter')).toContainText('S9');
 });
 
@@ -143,7 +149,6 @@ test('tunes with mouse, wheel and keyboard', async ({ page }) => {
 
 test('keeps settings and moves them between browsers as a file', async ({ page }, info) => {
   await page.getByRole('radio', { name: 'CW' }).click();
-  await page.getByText('Theme', { exact: true }).first().click();
   await page.getByRole('combobox', { name: 'Theme' }).selectOption('Night red');
   await page.waitForTimeout(500);
   await page.reload();
@@ -190,7 +195,7 @@ test('plays a recording at its centre frequency', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
   await page.evaluate(() => phasent.tune(7_050_000 + 5000));
   const got = await heard(page);
-  expect(Math.abs(got.hz - 1000)).toBeLessThan(8);
+  expect(Math.abs(got.hz - 1000)).toBeLessThan(PITCH_TOLERANCE);
 });
 
 /** Records into the browser's private storage instead of a folder dialog. */
@@ -235,7 +240,7 @@ test('records I/Q that plays back with the same signals', async ({ page }) => {
   }, file.name);
   expect(await page.evaluate(() => phasent.centre())).toBe(CENTRE);
   const got = await heard(page);
-  expect(Math.abs(got.hz - 600)).toBeLessThan(8);
+  expect(Math.abs(got.hz - 600)).toBeLessThan(PITCH_TOLERANCE);
 });
 
 test('records audio as mono WAV and never overwrites', async ({ page }) => {
@@ -296,14 +301,12 @@ test('bookmarks are saved, shown and recalled', async ({ page }) => {
   await page.keyboard.press('Enter');
   await page.waitForTimeout(500);
   await page.reload();
-  await page.getByText('Bookmarks', { exact: true }).click();
   await expect(page.getByText('CW beacon')).toBeVisible();
   await page.getByRole('button', { name: 'Delete CW beacon' }).click();
   await expect(page.getByText('CW beacon')).toHaveCount(0);
 });
 
 test('custom themes can be made, shared and deleted', async ({ page }, info) => {
-  await page.getByText('Theme', { exact: true }).first().click();
   await page.getByRole('button', { name: 'Customise' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Forest');
   await page.keyboard.press('Tab');
@@ -322,11 +325,47 @@ test('custom themes can be made, shared and deleted', async ({ page }, info) => 
   await page.waitForTimeout(500);
   await page.reload();
   expect(await page.evaluate(() => phasent.theme().name)).toBe('Forest');
-  await page.getByText('Theme', { exact: true }).first().click();
   await page.getByRole('button', { name: 'Delete this theme' }).click();
   expect(await page.evaluate(() => [phasent.settings.theme, Object.keys(phasent.settings.customThemes).length])).toEqual(['phasent', 0]);
   await page.getByTestId('theme-file').setInputFiles(path);
   await expect.poll(() => page.evaluate(() => phasent.theme().gradient[0])).toBe('#002200');
+});
+
+test('both panels fit without scrolling, collapse separately and are remembered', async ({ page }) => {
+  const left = page.getByRole('complementary', { name: 'Receiver settings' });
+  const right = page.getByRole('complementary', { name: 'View settings' });
+  const width = async () => (await page.locator('main').boundingBox())!.width;
+  for (const panel of [left, right]) expect(await panel.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+  // The most the open sections can show: CW pitch, manual gain and manual levels.
+  await page.evaluate(() => {
+    phasent.setMode('cw');
+    phasent.setSettings({ agc: 'off', notch: true, autoRange: false });
+  });
+  await expect(left.getByText('Pitch')).toBeVisible();
+  for (const panel of [left, right]) expect(await panel.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+
+  expect(await width()).toBe(1400 - 560);
+  await page.getByRole('button', { name: 'Receiver', exact: true }).click();
+  await expect(left).toHaveCount(0);
+  await expect(right).toBeVisible();
+  expect(await width()).toBe(1400 - 280);
+  await right.getByText('Diagnostics', { exact: true }).click();
+  await right.getByText('Display', { exact: true }).click();
+  await page.waitForTimeout(500);
+  await page.reload();
+  await expect(right).toBeVisible();
+  await expect(left).toHaveCount(0);
+  await expect(right.getByText('Start a source to see measurements.')).toBeVisible();
+  await expect(right.getByText('FFT size')).toBeHidden();
+
+  await page.keyboard.press('p');
+  await expect(right).toHaveCount(0);
+  expect(await width()).toBe(1400);
+  await page.keyboard.press('p');
+  await expect(left).toBeVisible();
+  await expect(right).toBeVisible();
+  await page.keyboard.press('v');
+  await expect(right).toHaveCount(0);
 });
 
 test('screenshots', async ({ page }) => {
@@ -340,16 +379,25 @@ test('screenshots', async ({ page }) => {
     }
     phasent.addTheme(phasent.theme());
   }, CENTRE);
-  for (const name of ['Filter', 'Audio', 'Display']) await page.getByText(name, { exact: true }).first().click();
-  for (const name of ['Bookmarks', 'Theme']) await page.getByText(name, { exact: true }).first().click();
+  await page.getByText('Bookmarks', { exact: true }).first().click();
   await page.waitForTimeout(3000);
   await page.screenshot({ path: 'test-results/demo.png' });
-  await page.locator('.panel').evaluate((el) => (el.scrollTop = 1e4));
-  await page.screenshot({ path: 'test-results/demo2.png' });
+  await page.keyboard.press('r');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: 'test-results/one-panel.png' });
+  await page.keyboard.press('v');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: 'test-results/no-panels.png' });
+  await page.keyboard.press('p');
   await page.evaluate(() => {
     phasent.setSettings({ theme: 'light', peakHold: true });
     phasent.setView(-12_000, 12_000);
   });
   await page.waitForTimeout(1000);
   await page.screenshot({ path: 'test-results/light.png' });
+  for (const theme of ['contrastOrange', 'contrastGreen']) {
+    await page.evaluate((t) => phasent.setSettings('theme', t), theme);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `test-results/${theme}.png` });
+  }
 });

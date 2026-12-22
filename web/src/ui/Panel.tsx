@@ -10,14 +10,15 @@ import { parseKhz } from './format';
 
 const EQ_LABELS = ['120', '350', '900', '1.8k', '3.2k'];
 
-export function Panel(props: { app: App }) {
+/** Everything that affects what you hear. */
+export function ReceiverPanel(props: { app: App }) {
   const app = props.app;
   const s = app.settings;
   const set = app.setSettings;
 
   return (
-    <aside class="panel" aria-label="Receiver settings">
-      <Section title="Filter" open>
+    <aside class="panel left" aria-label="Receiver settings">
+      <Section app={props.app} title="Filter">
         <Slider label="Low edge" min={-EDGE_LIMIT[s.mode]} max={EDGE_LIMIT[s.mode]} step={10} value={app.filter().lo} text={`${app.filter().lo} Hz`}
           onInput={(v) => app.setFilter(v, app.filter().hi, 'lo')} />
         <Slider label="High edge" min={-EDGE_LIMIT[s.mode]} max={EDGE_LIMIT[s.mode]} step={10} value={app.filter().hi} text={`${app.filter().hi} Hz`}
@@ -29,7 +30,7 @@ export function Panel(props: { app: App }) {
         <button onClick={() => set('filters', s.mode, { ...DEFAULTS.filters[s.mode] })}>Reset filter</button>
       </Section>
 
-      <Section title="Audio" open>
+      <Section app={props.app} title="Audio">
         <Select label="AGC" value={s.agc} onChange={(v: AgcSpeed) => set('agc', v)}
           options={[['fast', 'Fast'], ['medium', 'Medium'], ['slow', 'Slow'], ['off', 'Manual gain']]} />
         <Show when={s.agc === 'off'}>
@@ -53,21 +54,53 @@ export function Panel(props: { app: App }) {
         <Outputs app={app} />
       </Section>
 
-      <Section title="Noise" open>
+      <Section app={props.app} title="Noise">
         <Slider label="Noise reduction" min={0} max={30} value={s.reductionDb} reset={0} text={s.reductionDb ? `${s.reductionDb} dB` : 'Off'}
           onInput={(v) => set('reductionDb', v)} />
         <Select label="Noise blanker" value={s.blanker} onChange={(v: BlankerLevel) => set('blanker', v)}
           options={[['off', 'Off'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]} />
-        <Check label="Automatic notch" checked={s.notch} onChange={(v) => set('notch', v)} />
-        <Show when={s.notch && (s.mode === 'cw' || s.mode === 'nfm')}>
-          <p class="note">The notch is inactive in {s.mode === 'cw' ? 'CW, where it would remove the signal itself' : 'FM'}.</p>
+        <Check label={`Automatic notch${s.mode === 'cw' ? ' (not used in CW)' : s.mode === 'nfm' ? ' (not used in FM)' : ''}`} checked={s.notch}
+          onChange={(v) => set('notch', v)} />
+      </Section>
+
+      <Section app={props.app} title="Radio">
+        <Select label="Tuning step" value={s.step} onChange={(v) => set('step', v)}
+          options={STEPS.map((n) => [n, n < 1000 ? `${n} Hz` : `${n / 1000} kHz`] as const)} />
+        <Show when={app.radioOn()}
+          fallback={
+            <label class="select">
+              <span>Radio’s dial (kHz)</span>
+              <input inputMode="decimal" placeholder="e.g. 14100" title="Without serial control, enter what the radio shows"
+                onChange={(e) => {
+                  const hz = parseKhz(e.currentTarget.value);
+                  if (hz) app.setRadioDial(hz);
+                }} />
+            </label>
+          }>
+          <Slider label="ADC gain" min={0} max={24} step={3} value={s.gainDb} text={`${s.gainDb} dB`} onInput={app.setGain} />
+          <button onClick={() => app.retune()}>Centre the radio here</button>
         </Show>
+        <Slider label="S-meter calibration" min={-150} max={150} value={s.smeterOffset} text={`${s.smeterOffset} dB`} reset={0}
+          onInput={(v) => set('smeterOffset', v)} />
+        <Check label="Correct I/Q balance automatically" checked={s.autoBalance} onChange={(v) => set('autoBalance', v)} />
+        <Check label="Swap I and Q" checked={s.swapIq} onChange={app.setSwap} />
       </Section>
 
       <Bookmarks app={app} />
       <RecordSection app={app} />
+    </aside>
+  );
+}
 
-      <Section title="Display" open>
+/** Everything that affects what you see, then the app itself. */
+export function ViewPanel(props: { app: App }) {
+  const app = props.app;
+  const s = app.settings;
+  const set = app.setSettings;
+
+  return (
+    <aside class="panel right" aria-label="View settings">
+      <Section app={props.app} title="Display">
         <Check label="Automatic level" checked={s.autoRange} onChange={(v) => set('autoRange', v)} />
         <Show when={s.autoRange}
           fallback={
@@ -94,29 +127,6 @@ export function Panel(props: { app: App }) {
       </Section>
 
       <ThemeSection app={app} />
-
-      <Section title="Radio">
-        <Select label="Tuning step" value={s.step} onChange={(v) => set('step', v)}
-          options={STEPS.map((n) => [n, n < 1000 ? `${n} Hz` : `${n / 1000} kHz`] as const)} />
-        <Show when={app.radioOn()}
-          fallback={
-            <label class="select">
-              <span>Radio’s dial (kHz)</span>
-              <input inputMode="decimal" placeholder="e.g. 14100" title="Without serial control, enter what the radio shows"
-                onChange={(e) => {
-                  const hz = parseKhz(e.currentTarget.value);
-                  if (hz) app.setRadioDial(hz);
-                }} />
-            </label>
-          }>
-          <Slider label="ADC gain" min={0} max={24} step={3} value={s.gainDb} text={`${s.gainDb} dB`} onInput={app.setGain} />
-          <button onClick={() => app.retune()}>Centre the radio here</button>
-        </Show>
-        <Slider label="S-meter calibration" min={-150} max={150} value={s.smeterOffset} text={`${s.smeterOffset} dB`} reset={0}
-          onInput={(v) => set('smeterOffset', v)} />
-        <Check label="Correct I/Q balance automatically" checked={s.autoBalance} onChange={(v) => set('autoBalance', v)} />
-        <Check label="Swap I and Q" checked={s.swapIq} onChange={app.setSwap} />
-      </Section>
 
       <SettingsFile app={app} />
       <Diagnostics app={app} />
@@ -157,7 +167,7 @@ function SettingsFile(props: { app: App }) {
   }
 
   return (
-    <Section title="Settings file">
+    <Section app={props.app} title="Settings file">
       <div class="row">
         <button onClick={() => download(`phasent-web-sdr-${new Date().toISOString().slice(0, 10)}.json`, toJson(props.app.settings))}>Download</button>
         <FileButton testId="settings-file" onFile={upload}>Import…</FileButton>
@@ -191,7 +201,7 @@ function Diagnostics(props: { app: App }) {
   }, 1000);
   onCleanup(() => clearInterval(timer));
   return (
-    <Section title="Diagnostics">
+    <Section app={props.app} title="Diagnostics">
       <Show when={rows().length} fallback={<p class="note">Start a source to see measurements.</p>}>
         <dl data-testid="diagnostics">
           <For each={rows()}>{([k, v]) => (<><dt>{k}</dt><dd>{v}</dd></>)}</For>

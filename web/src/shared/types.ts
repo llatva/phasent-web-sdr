@@ -63,6 +63,8 @@ export interface RenderConfig {
   /** 256 RGBA entries. */
   gradient: Uint8Array;
   background: [number, number, number];
+  /** Where the waterfall has no data. */
+  waterfallBackground: [number, number, number];
   trace: [number, number, number];
 }
 

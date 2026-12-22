@@ -9,6 +9,10 @@ export interface Theme {
 
 const dark = { surface: '#0b1016', raised: '#151d26', line: '#223040', text: '#e6edf3', dim: '#8da0b3', warn: '#ffb454' };
 
+/** The familiar SDR waterfall: blue noise, yellow and red signals. */
+const CLASSIC = ['#00000f', '#000060', '#0030c8', '#10a0e0', '#f0f060', '#ff8010', '#e00000', '#ffffff'];
+const highContrast = { bg: '#000000', surface: '#000000', raised: '#1c1c1c', line: '#8a8a8a', text: '#ffffff', dim: '#d0d0d0', onAccent: '#000000' };
+
 export const THEMES = {
   phasent: {
     name: 'Phasent',
@@ -20,16 +24,16 @@ export const THEMES = {
   light: {
     name: 'Light',
     scheme: 'light',
-    ui: { bg: '#ffffff', surface: '#f3f5f7', raised: '#e4e8ec', line: '#c5cdd5', text: '#16202a', dim: '#526170', accent: '#0068b5', onAccent: '#ffffff', warn: '#a34e00' },
-    trace: '#0068b5',
-    gradient: ['#ffffff', '#d5e8f7', '#8fc3ea', '#3d8fd0', '#1b5aa6', '#3a2a7c', '#1b0b33'],
+    ui: { bg: '#ffffff', surface: '#eceff3', raised: '#ffffff', line: '#74808d', text: '#05090d', dim: '#36434f', accent: '#004fa3', onAccent: '#ffffff', warn: '#8f3300' },
+    trace: '#003f8a',
+    gradient: CLASSIC,
   },
   classic: {
     name: 'Classic blue',
     scheme: 'dark',
     ui: { ...dark, bg: '#00000f', accent: '#ffd84d', onAccent: '#1d1600' },
     trace: '#f2f2f2',
-    gradient: ['#00000f', '#000060', '#0030c8', '#10a0e0', '#f0f060', '#ff8010', '#e00000', '#ffffff'],
+    gradient: CLASSIC,
   },
   viridis: {
     name: 'Viridis',
@@ -46,11 +50,25 @@ export const THEMES = {
     gradient: ['#050000', '#2a0300', '#640a02', '#a81a08', '#e53a1c', '#ff8a5c'],
   },
   contrast: {
-    name: 'High contrast',
+    name: 'Contrast yellow',
     scheme: 'dark',
-    ui: { bg: '#000000', surface: '#000000', raised: '#1c1c1c', line: '#8a8a8a', text: '#ffffff', dim: '#d0d0d0', accent: '#ffe600', onAccent: '#000000', warn: '#ff9d00' },
+    ui: { ...highContrast, accent: '#ffe600', warn: '#ff9d00' },
     trace: '#ffffff',
     gradient: ['#000000', '#303030', '#808080', '#e0e0e0', '#ffffff', '#ffe600'],
+  },
+  contrastOrange: {
+    name: 'Contrast orange',
+    scheme: 'dark',
+    ui: { ...highContrast, accent: '#ff8c00', warn: '#ffe600' },
+    trace: '#ff8c00',
+    gradient: ['#000000', '#331800', '#8a4200', '#ff8c00', '#ffd08a', '#ffffff'],
+  },
+  contrastGreen: {
+    name: 'Contrast green',
+    scheme: 'dark',
+    ui: { ...highContrast, accent: '#39ff14', warn: '#ffb000' },
+    trace: '#39ff14',
+    gradient: ['#000000', '#052b08', '#0b7514', '#39ff14', '#c4ffb5', '#ffffff'],
   },
 } as const satisfies Record<string, Theme>;
 
@@ -128,4 +146,12 @@ export function applyTheme(theme: Theme): void {
   const root = document.documentElement;
   root.style.colorScheme = theme.scheme;
   for (const [k, v] of Object.entries(theme.ui)) root.style.setProperty(`--${k}`, v);
+}
+
+/** Colours for lines over the waterfall, which can be dark in a light theme. */
+export function waterfallMarks(t: Theme): { dial: string; plain: string } {
+  // The second colour is roughly that of the background noise.
+  const noise = t.gradient[1];
+  const plain = contrast('#ffffff', noise) >= contrast('#000000', noise) ? '#ffffff' : '#000000';
+  return { plain, dial: contrast(t.ui.accent, noise) >= 3 ? t.ui.accent : plain };
 }

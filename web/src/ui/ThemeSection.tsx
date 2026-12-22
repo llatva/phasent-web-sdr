@@ -36,7 +36,7 @@ export function ThemeSection(props: { app: App }) {
   }
 
   return (
-    <Section title="Theme">
+    <Section app={props.app} title="Theme">
       <Select label="Theme" value={app.settings.theme} onChange={(v) => app.setSettings('theme', v)}
         options={[...Object.entries(THEMES), ...Object.entries(app.settings.customThemes)].map(([id, t]) => [id, t.name] as const)} />
       <div class="gradient" aria-hidden="true" style={{ background: `linear-gradient(90deg, ${app.theme().gradient.join(', ')})` }} />

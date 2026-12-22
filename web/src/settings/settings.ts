@@ -59,8 +59,14 @@ export interface Settings {
   averaging: number;
   peakHold: boolean;
   traceHeight: number;
-  panelOpen: boolean;
+  /** Left panel: receiving. Right panel: look and feel, and the app itself. */
+  leftOpen: boolean;
+  rightOpen: boolean;
+  openSections: SectionTitle[];
 }
+
+export const SECTIONS = ['Filter', 'Audio', 'Noise', 'Radio', 'Bookmarks', 'Record', 'Display', 'Theme', 'Settings file', 'Diagnostics'] as const;
+export type SectionTitle = (typeof SECTIONS)[number];
 
 export const SQUELCH_OFF = -140;
 
@@ -103,7 +109,9 @@ export const DEFAULTS: Settings = {
   averaging: 0.3,
   peakHold: false,
   traceHeight: 160,
-  panelOpen: true,
+  leftOpen: true,
+  rightOpen: true,
+  openSections: ['Filter', 'Audio', 'Noise', 'Display', 'Theme'],
 };
 
 type Check<T> = (v: unknown) => v is T;
@@ -179,13 +187,17 @@ const CHECKS: { [K in keyof Settings]: Check<Settings[K]> } = {
   averaging: num(0.02, 1),
   peakHold: bool,
   traceHeight: num(0, 400),
-  panelOpen: bool,
+  leftOpen: bool,
+  rightOpen: bool,
+  openSections: (v): v is SectionTitle[] => Array.isArray(v) && new Set(v).size === v.length && v.every(oneOf(SECTIONS)),
 };
 
 /** Checks each value; missing values take their default. */
 function check(raw: Record<string, unknown>): { settings: Settings; problems: string[] } {
   const settings = structuredClone(DEFAULTS) as unknown as Record<string, unknown>;
   const problems: string[] = [];
+  // Before the panel was split in two, one setting covered both.
+  if (raw.panelOpen === false) raw = { leftOpen: false, rightOpen: false, ...raw };
   for (const [key, valid] of Object.entries(CHECKS)) {
     if (!(key in raw)) continue;
     if ((valid as Check<unknown>)(raw[key])) settings[key] = structuredClone(raw[key]);

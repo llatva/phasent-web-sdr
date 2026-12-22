@@ -1,4 +1,6 @@
 import { For, type JSX } from 'solid-js';
+import type { App } from '../app';
+import type { SectionTitle } from '../settings/settings';
 
 export function Slider(props: {
   label: string;
@@ -47,9 +49,15 @@ export function Select<T extends string | number>(props: { label: string; value:
   );
 }
 
-export function Section(props: { title: string; open?: boolean; children: JSX.Element }) {
+/** A collapsible group. Whether it is open is remembered. */
+export function Section(props: { app: App; title: SectionTitle; children: JSX.Element }) {
+  const open = () => props.app.settings.openSections.includes(props.title);
   return (
-    <details open={props.open}>
+    <details open={open()}
+      onToggle={(e) => {
+        const now = e.currentTarget.open;
+        if (now !== open()) props.app.setSettings('openSections', (list) => (now ? [...list, props.title] : list.filter((t) => t !== props.title)));
+      }}>
       <summary>{props.title}</summary>
       <div class="section">{props.children}</div>
     </details>

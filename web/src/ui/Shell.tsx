@@ -3,7 +3,7 @@ import type { App } from '../app';
 import { MODES, Stat } from '../shared/types';
 import { Dial } from './Dial';
 import { formatTime, MODE_NAMES, sUnits } from './format';
-import { Panel } from './Panel';
+import { ReceiverPanel, ViewPanel } from './Panel';
 import { Waterfall } from './Waterfall';
 
 export function Shell(props: { app: App }) {
@@ -21,7 +21,12 @@ export function Shell(props: { app: App }) {
       '-': () => app.setView(mid, span * 1.5),
       b: () => app.addBookmark(''),
       m: () => app.setMuted(!app.muted()),
-      p: () => app.setSettings('panelOpen', (v) => !v),
+      r: () => app.setSettings('leftOpen', (v) => !v),
+      v: () => app.setSettings('rightOpen', (v) => !v),
+      p: () => {
+        const open = !(app.settings.leftOpen || app.settings.rightOpen);
+        app.setSettings({ leftOpen: open, rightOpen: open });
+      },
     };
     MODES.forEach((m, k) => (actions[k + 1] = () => app.setMode(m)));
     const action = actions[e.key];
@@ -33,8 +38,11 @@ export function Shell(props: { app: App }) {
   onCleanup(() => removeEventListener('keydown', key));
 
   return (
-    <div class="shell" classList={{ 'with-panel': app.settings.panelOpen }}>
+    <div class="shell">
       <header class="bar">
+        <button class="toggle" aria-expanded={app.settings.leftOpen} title="Key R" onClick={() => app.setSettings('leftOpen', (v) => !v)}>
+          Receiver
+        </button>
         <Dial app={app} />
         <div class="modes" role="radiogroup" aria-label="Mode">
           <For each={MODES}>
@@ -66,10 +74,13 @@ export function Shell(props: { app: App }) {
             </div>
           )}
         </Show>
-        <button class="toggle" aria-expanded={app.settings.panelOpen} title="Key P" onClick={() => app.setSettings('panelOpen', (v) => !v)}>
-          Settings
+        <button class="toggle" aria-expanded={app.settings.rightOpen} title="Key V" onClick={() => app.setSettings('rightOpen', (v) => !v)}>
+          View
         </button>
       </header>
+      <Show when={app.settings.leftOpen}>
+        <ReceiverPanel app={app} />
+      </Show>
       <main>
         <Waterfall app={app} />
         <Show when={!app.running()}>
@@ -77,8 +88,8 @@ export function Shell(props: { app: App }) {
         </Show>
         <Notices app={app} />
       </main>
-      <Show when={app.settings.panelOpen}>
-        <Panel app={app} />
+      <Show when={app.settings.rightOpen}>
+        <ViewPanel app={app} />
       </Show>
     </div>
   );

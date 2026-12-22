@@ -16,8 +16,8 @@ button:disabled { opacity: 0.6; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 input[type='range'], input[type='checkbox'] { accent-color: var(--accent); margin: 0; }
 
-.shell { height: 100%; display: grid; grid: 'bar' auto 'main' 1fr / 1fr; }
-.shell.with-panel { grid: 'bar bar' auto 'main panel' 1fr / minmax(0, 1fr) 280px; }
+/* A closed panel's column is empty and takes no width. */
+.shell { height: 100%; display: grid; grid: 'bar bar bar' auto 'left main right' minmax(0, 1fr) / auto minmax(0, 1fr) auto; }
 
 .bar {
   grid-area: bar; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px;
@@ -48,8 +48,9 @@ input[type='range'], input[type='checkbox'] { accent-color: var(--accent); margi
 .volume button[aria-pressed='true'] { color: var(--warn); border-color: var(--warn); }
 .source { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: auto; }
 .source span { color: var(--dim); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.toggle { margin-left: auto; }
-.source + .toggle { margin-left: 0; }
+.toggle[aria-expanded='true'] { border-color: var(--accent); }
+.toggle:last-child { margin-left: auto; }
+.source + .toggle:last-child { margin-left: 0; }
 
 main { grid-area: main; position: relative; min-width: 0; min-height: 0; }
 .waterfall, .waterfall canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -65,10 +66,12 @@ main { grid-area: main; position: relative; min-width: 0; min-height: 0; }
 .notices .quiet { border-color: var(--line); color: var(--dim); }
 .notices button { margin-left: 8px; padding: 1px 8px; min-height: 0; }
 
-.panel { grid-area: panel; overflow-y: auto; background: var(--surface); border-left: 1px solid var(--line); scrollbar-width: thin; }
+.panel { width: 280px; overflow-y: auto; background: var(--surface); scrollbar-width: thin; }
+.left { grid-area: left; border-right: 1px solid var(--line); }
+.right { grid-area: right; border-left: 1px solid var(--line); }
 details { border-bottom: 1px solid var(--line); }
-summary { padding: 9px 14px; font-weight: 600; cursor: pointer; }
-.section { display: flex; flex-direction: column; gap: 10px; padding: 2px 14px 14px; }
+summary { padding: 6px 14px; font-weight: 600; cursor: pointer; }
+.section { display: flex; flex-direction: column; gap: 7px; padding: 1px 14px 10px; }
 .section > button { align-self: flex-start; }
 .section .row { display: flex; gap: 8px; }
 .slider { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; }
@@ -78,10 +81,10 @@ summary { padding: 9px 14px; font-weight: 600; cursor: pointer; }
 .select select, .select input { width: 150px; min-width: 0; }
 .check { display: flex; align-items: center; gap: 8px; }
 .eq { display: flex; justify-content: space-between; border: 0; padding: 0; margin: 0; }
-.eq legend { padding: 0 0 6px; }
-.eq label { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 44px; font-size: 12px; }
+.eq legend { padding: 0 0 2px; }
+.eq label { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 44px; min-width: 0; font-size: 12px; }
 .eq output { font-family: var(--mono); }
-.eq input { writing-mode: vertical-lr; direction: rtl; height: 84px; width: 20px; }
+.eq input { writing-mode: vertical-lr; direction: rtl; height: 58px; width: 20px; }
 .note { margin: 0; color: var(--dim); }
 .note:empty { display: none; }
 dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin: 0; }
@@ -91,8 +94,9 @@ dd { margin: 0; text-align: right; }
 .unsupported { max-width: 60ch; margin: 15vh auto; padding: 0 20px; font-size: 15px; }
 
 @media (max-width: 760px) {
-  .shell.with-panel { grid: 'bar' auto 'main' 1fr 'panel' 45% / minmax(0, 1fr); }
-  .panel { border-left: 0; border-top: 1px solid var(--line); }
+  .shell { grid: 'bar bar' auto 'main main' minmax(0, 1fr) 'left right' auto / minmax(0, 1fr) minmax(0, 1fr); }
+  .panel { width: auto; height: 45vh; border-top: 1px solid var(--line); }
+  .panel:only-of-type { grid-column: 1 / -1; border-inline: 0; }
 }
 
 .grow { flex: 1; min-width: 0; }

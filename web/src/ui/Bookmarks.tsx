@@ -14,7 +14,7 @@ export function Bookmarks(props: { app: App }) {
   });
 
   return (
-    <Section title="Bookmarks">
+    <Section app={props.app} title="Bookmarks">
       <form
         class="row"
         onSubmit={(e) => {

@@ -350,6 +350,7 @@ function createApp() {
       traceHeight: settings.traceHeight,
       scaleHeight: scaleHeight(),
       gradient: gradientTexture(t.gradient),
+      waterfallBackground: rgb(t.gradient[0]).map((v) => v / 255) as [number, number, number],
       background: rgb(t.ui.bg).map((v) => v / 255) as [number, number, number],
       trace: rgb(t.trace).map((v) => v / 255) as [number, number, number],
     });

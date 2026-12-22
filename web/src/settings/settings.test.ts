@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULTS, fromJson, toJson, type Settings } from './settings';
 import { bandsIn } from './bands';
-import { contrast, gradientTexture, isTheme, THEMES, themeFromJson, themeToJson, type Theme } from './themes';
+import { contrast, gradientTexture, isTheme, THEMES, themeFromJson, themeToJson, type Theme, waterfallMarks } from './themes';
 
 const changed: Settings = { ...structuredClone(DEFAULTS), mode: 'cw', eq: [1, -2, 3, 0, 15], theme: 'night', dialHz: 7_030_000 };
 
@@ -30,6 +30,16 @@ describe('settings file', () => {
     expect(fromJson(JSON.stringify(file)).peakHold).toBe(DEFAULTS.peakHold);
   });
 
+  it('keeps both panels closed when the single panel was closed', () => {
+    const file = JSON.parse(toJson(changed));
+    delete file.settings.leftOpen;
+    delete file.settings.rightOpen;
+    file.settings.panelOpen = false;
+    expect(fromJson(JSON.stringify(file))).toMatchObject({ leftOpen: false, rightOpen: false });
+    file.settings.panelOpen = true;
+    expect(fromJson(JSON.stringify(file))).toMatchObject({ leftOpen: true, rightOpen: true });
+  });
+
   it('rejects bad files and names the problem', () => {
     const edit = (f: (o: any) => void) => {
       const o = JSON.parse(toJson(changed));
@@ -40,6 +50,7 @@ describe('settings file', () => {
     expect(() => fromJson('{"a":1}')).toThrow('not a PhasentRX');
     expect(edit((o) => (o.version = 99))).toThrow('newer version');
     expect(edit((o) => (o.settings.fftSize = 1000))).toThrow('fftSize');
+    expect(edit((o) => (o.settings.openSections = ['Audio', 'Nope']))).toThrow('openSections');
     expect(edit((o) => (o.settings.volume = null))).toThrow('volume');
     expect(edit((o) => (o.settings.filters.usb.hi = -9e9))).toThrow('filters');
     expect(edit((o) => (o.settings.rangeMax = o.settings.rangeMin))).toThrow('rangeMax');
@@ -56,6 +67,20 @@ describe('themes', () => {
       // Predefined themes meet the contrast the editor asks of custom ones.
       for (const [a, b] of [[t.ui.text, t.ui.surface], [t.ui.dim, t.ui.surface], [t.ui.text, t.ui.raised], [t.ui.onAccent, t.ui.accent]])
         expect(contrast(a, b), `${t.name}: ${a} on ${b}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('light and high contrast themes are well above the minimum', () => {
+    for (const { ui } of [THEMES.light, THEMES.contrast, THEMES.contrastOrange, THEMES.contrastGreen])
+      for (const [a, b] of [[ui.text, ui.surface], [ui.dim, ui.surface], [ui.text, ui.raised], [ui.onAccent, ui.accent], [ui.accent, ui.surface]])
+        expect(contrast(a, b)).toBeGreaterThanOrEqual(6.5);
+  });
+
+  it('keep lines visible over the waterfall', () => {
+    for (const t of Object.values(THEMES) as Theme[]) {
+      const m = waterfallMarks(t);
+      expect(contrast(m.dial, t.gradient[1]), t.name).toBeGreaterThanOrEqual(3);
+      expect(contrast(m.plain, t.gradient[1]), t.name).toBeGreaterThanOrEqual(4.5);
     }
   });
 

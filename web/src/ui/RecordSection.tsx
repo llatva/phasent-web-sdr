@@ -7,7 +7,7 @@ export function RecordSection(props: { app: App }) {
   const app = props.app;
   const perHour = () => (app.rate() * 2 * app.settings.recordBits * 3600) / 8;
   return (
-    <Section title="Record">
+    <Section app={props.app} title="Record">
       <Show
         when={app.recording()}
         fallback={
