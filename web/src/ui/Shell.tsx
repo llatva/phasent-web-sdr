@@ -173,6 +173,7 @@ function Start(props: { app: App }) {
   let picker!: HTMLInputElement;
   return (
     <div class="start">
+      <div class="logo" role="img" aria-label="Phasent logo" />
       <div class="section setup">
         <RadioSetup app={props.app} />
       </div>
