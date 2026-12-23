@@ -23,6 +23,13 @@ export const THEMES = {
     trace: '#19c8f2',
     gradient: ['#010204', '#031a33', '#03457d', '#0578e0', '#05b6f2', '#26f2c0', '#f4fff9'],
   },
+  purple: {
+    name: 'Purple',
+    scheme: 'dark',
+    ui: { bg: '#040206', surface: '#100b16', raised: '#1d1526', line: '#342642', text: '#eee8f4', dim: '#a996ba', warn: '#ffb454', accent: '#b770f5', onAccent: '#14001f' },
+    trace: '#c585ff',
+    gradient: ['#030104', '#1d0933', '#44107c', '#7a1fd8', '#ac4cf0', '#ec86e4', '#fdf5ff'],
+  },
   light: {
     name: 'Light',
     scheme: 'light',
@@ -33,7 +40,7 @@ export const THEMES = {
   classic: {
     name: 'Classic blue',
     scheme: 'dark',
-    ui: { ...dark, bg: '#00000f', accent: '#ffd84d', onAccent: '#1d1600' },
+    ui: { ...dark, bg: '#00000f', accent: '#4d94ff', onAccent: '#00091a' },
     trace: '#f2f2f2',
     gradient: CLASSIC,
   },

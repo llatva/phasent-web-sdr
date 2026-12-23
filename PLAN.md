@@ -11,7 +11,7 @@ A browser-based SDR receiver for the PhasentRX, which also works with other rece
 | W3 Radio connection | USB audio and serial control work. Bulk USB is written against [docs/iq-protocol.md](docs/iq-protocol.md) but has no firmware to test with |
 | W4 SSB, CW, AM, filters, AGC, audio | Done, except the one-hour on-air test |
 | W5 | Done: synchronous AM, narrow FM, EQ, noise blanker, noise reduction, automatic and manual notches, sideband buttons for synchronous AM |
-| W6 | Done: settings files, eleven themes with editor, bookmarks, band markers and buttons, I/Q and audio recording |
+| W6 | Done: settings files, twelve themes with editor, bookmarks, band markers and buttons, I/Q and audio recording |
 | Other I/Q receivers | Done: any stereo audio input, tuned by hand or with `FA` CAT commands, and calibrated to a known carrier. Tested with simulated radios only |
 | W7 | RTTY and PSK31 done, tested with generated signals and a few public recordings; not yet on the air with this app. The signal view (constellation, phasor, eye) is done. FT8 not started |
 | W8 | Offline install, licence notices and the phone layout done; accessibility review not started |
@@ -223,7 +223,7 @@ Layout: the spectrum and the waterfall fill the window, half each on a desktop. 
 
 **Themes**
 - A theme sets both the UI colours and the waterfall gradient.
-- Predefined: Phasent Dark, Light, Classic Blue, Viridis, Night Red, and three high contrast themes: Contrast Yellow, Orange and Green, and Retro Terminal, Retro Color (classic waterfall colours, slightly yellowed) and Retro Black (black and white), which also change the font. Light uses the classic waterfall colours.
+- Predefined: Phasent Dark, Purple, Light, Classic Blue, Viridis, Night Red, and three high contrast themes: Contrast Yellow, Orange and Green, and Retro Terminal, Retro Color (classic waterfall colours, slightly yellowed) and Retro Black (black and white), which also change the font. Light uses the classic waterfall colours.
 - Users can copy a theme, edit it and share it as JSON.
 
 **Recordings**
