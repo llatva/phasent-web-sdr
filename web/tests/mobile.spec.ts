@@ -113,6 +113,28 @@ test('tap tunes, drag pans, two fingers zoom', async ({ page, context }) => {
   expect(panned.dial).toBe(tuned.dial);
 });
 
+test('two fingers rotate and zoom the 3D view', async ({ page, context }) => {
+  await demo(page);
+  await page.getByRole('button', { name: '3D', exact: true }).tap();
+  const box = (await page.locator('.waterfall').boundingBox())!;
+  const view = () => page.evaluate(() => ({ ...phasent.view(), yaw: phasent.settings.orbitYaw, pitch: phasent.settings.orbitPitch, dial: phasent.settings.dialHz }));
+  const before = await view();
+  const cdp = await context.newCDPSession(page);
+  const [x, y] = [box.x + box.width / 2, box.y + 300];
+  const touch = (type: string, half: number, dx: number, dy: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: half ? [-half, half].map((v, id) => ({ x: x + v + dx, y: y + dy, id })) : [] });
+  await touch('touchStart', 40, 0, 0);
+  await touch('touchMove', 60, 30, 20);
+  await touch('touchMove', 80, 60, 40);
+  await touch('touchEnd', 0, 0, 0);
+  const after = await view();
+  expect(after.yaw).toBeCloseTo(before.yaw + 21, 0);
+  expect(after.pitch).toBeCloseTo(before.pitch + 12, 0);
+  expect(after.span / before.span).toBeCloseTo(0.5, 2);
+  expect(after.dial).toBe(before.dial);
+  await page.screenshot({ path: 'test-results/mobile-3d.png' });
+});
+
 test('a tap on the frequency opens the entry in kHz', async ({ page }) => {
   await demo(page);
   await page.locator('.dial b').nth(4).tap();

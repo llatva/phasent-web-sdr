@@ -47,6 +47,7 @@ export function Shell(props: { app: App }) {
       '0': () => app.setView(0, app.rate()),
       b: () => app.addBookmark(''),
       f: app.nextPreset,
+      d: () => app.running() && app.setSettings('view3d', (v) => !v),
       s: () => app.setSettings('scopeOpen', (v) => !v),
       '?': () => shortcuts.showModal(),
       m: () => app.setMuted(!app.muted()),
@@ -201,10 +202,12 @@ function Zoom(props: { app: App }) {
   const app = props.app;
   const full = () => app.view().span >= app.rate();
   return (
-    <div class="zoom" role="group" aria-label="Zoom and signal view">
+    <div class="zoom" role="group" aria-label="Zoom and views">
       <button aria-label="Zoom out" title="Zoom out (key -)" disabled={full()} onClick={() => app.zoom(1 / 2)}>−</button>
       <button aria-label="Zoom in" title="Zoom in (key +). Shift + drag zooms to a range." disabled={app.view().span <= MIN_SPAN} onClick={() => app.zoom(2)}>+</button>
       <button title="Show the whole band (key 0)" disabled={full()} onClick={() => app.setView(0, app.rate())}>Full</button>
+      <button title={app.settings.view3d ? 'Back to the spectrum and waterfall (key D)' : 'Show the spectrum over time as a landscape (key D)'}
+        onClick={() => app.setSettings('view3d', (v) => !v)}>{app.settings.view3d ? '2D' : '3D'}</button>
       <button aria-pressed={app.settings.scopeOpen} title="Constellation, phasor and eye diagram of the filtered signal (key S)"
         onClick={() => app.setSettings('scopeOpen', (v) => !v)}>Signal view</button>
     </div>

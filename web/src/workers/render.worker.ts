@@ -1,7 +1,7 @@
 import { Scene } from '../render/gl';
 import { instantiateDsp, type DspExports } from '../shared/dsp-module';
 import { RingReader } from '../shared/ring';
-import { Stat, type RenderConfig, type RenderMessage } from '../shared/types';
+import { Stat, type RenderConfig, type RenderMessage, type Scene3d } from '../shared/types';
 
 const BLOCK = 1024;
 
@@ -15,6 +15,7 @@ let iq: RingReader | undefined;
 let rate = 1;
 let view = { f0: 0, f1: 1 };
 let dpr = 1;
+let scene3d: Scene3d | null = null;
 let input: Float32Array;
 let levels: Uint8Array;
 let sinceRow = 0;
@@ -93,6 +94,10 @@ function frame(now: number): void {
   }
   if (!dirty || !scene || !config || !canvas.width || !canvas.height) return;
   dirty = false;
+  if (scene3d) {
+    scene.draw3d({ width: canvas.width, height: canvas.height, dpr, ...view, rate, min, max, config, scene: scene3d });
+    return;
+  }
   const lo = stats[Stat.CentreHz] - rate / 2;
   const width = canvas.width;
   const ptr = dsp.spec_columns((view.f0 - lo) / rate, (view.f1 - lo) / rate, width);
@@ -151,6 +156,10 @@ async function handle(m: RenderMessage): Promise<void> {
       canvas.width = Math.min(8192, m.width);
       canvas.height = m.height;
       dpr = m.dpr;
+      break;
+    case 'scene3d':
+      scene3d = m.scene;
+      if (!scene3d) scene?.release3d();
       break;
     case 'view':
       view = { f0: m.f0, f1: m.f1 };

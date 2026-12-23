@@ -7,7 +7,7 @@ A browser-based SDR receiver for the PhasentRX, which also works with other rece
 | Milestone | State |
 |---|---|
 | W1 Skeleton, rings, sources | Done. CI is written but has not run on GitHub yet |
-| W2 Waterfall and spectrum | Done. 60 fps at 1400 × 800 on Intel UHD graphics; 2560 × 1440 not measured |
+| W2 Waterfall and spectrum | Done, with a 3D view. 60 fps at 1400 × 800 on Intel UHD graphics; 2560 × 1440 not measured |
 | W3 Radio connection | USB audio and serial control work. Bulk USB is written against [docs/iq-protocol.md](docs/iq-protocol.md) but has no firmware to test with |
 | W4 SSB, CW, AM, filters, AGC, audio | Done, except the one-hour on-air test |
 | W5 | Done: synchronous AM, narrow FM, EQ, noise blanker, noise reduction, automatic notch |
@@ -155,6 +155,7 @@ Broadcast FM is out of scope: its roughly 200 kHz channel is wider than the rece
 - When zoomed out, each pixel shows the strongest bin it covers, so narrow signals do not vanish.
 - Controls: click to tune, drag to pan, wheel, buttons, keys or Shift + drag to zoom, drag filter edges, automatic or manual level range.
 - The spectrum trace above has averaging and peak hold. Bookmarks and band edges are drawn as overlays.
+- The 3D view draws the newest 320 rows of the same texture as a surface over the whole area. The vertex shader reads the levels, so it needs no other data. The page and the renderer share one camera matrix, which also places the labels and finds the frequency under the pointer.
 - Handle a lost WebGL context by rebuilding the textures and continuing.
 
 Layout: the spectrum and the waterfall fill the window, half each on a desktop. A slim top bar has frequency, mode and S-meter; two collapsible side panels hold everything else: receiving on the left (filter, audio, noise, radio, bookmarks, recording), look and feel plus the app itself on the right (display, theme, settings file, diagnostics). The panels and the spectrum are resized by dragging their borders, and snap closed at the edge. A status row at the bottom shows the two radio links (IQ, CTRL), lost samples, audio dropouts and DSP load. Main functions have keyboard shortcuts, listed with `?`. On phones and in narrow windows the panels open over the waterfall one at a time, and band and mode are drop-downs.

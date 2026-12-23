@@ -1,3 +1,4 @@
+import { DEFAULT_ORBIT, PITCH } from '../render/camera';
 import type { Region } from './bands';
 import type { Mode } from '../shared/types';
 import { isPredefined, isTheme, type CustomThemes, type ThemeId } from './themes';
@@ -94,6 +95,10 @@ export interface Settings {
   /** dBm at 0 dBFS with 0 dB ADC gain. */
   smeterOffset: number;
   recordBits: 16 | 24;
+  /** The spectrum's history as a landscape, and the direction it is seen from in degrees. */
+  view3d: boolean;
+  orbitYaw: number;
+  orbitPitch: number;
   scopeOpen: boolean;
   scopeView: ScopeView;
   scopeBaud: number;
@@ -181,6 +186,9 @@ export const DEFAULTS: Settings = {
   customOffsetHz: 0,
   smeterOffset: 0,
   recordBits: 16,
+  view3d: false,
+  orbitYaw: DEFAULT_ORBIT.yaw,
+  orbitPitch: DEFAULT_ORBIT.pitch,
   scopeOpen: false,
   scopeView: 'constellation',
   scopeBaud: 31.25,
@@ -299,6 +307,9 @@ const CHECKS: { [K in keyof Settings]: Check<Settings[K]> } = {
   customOffsetHz: num(-100_000, 100_000),
   smeterOffset: num(-150, 150),
   recordBits: oneOf([16, 24] as const),
+  view3d: bool,
+  orbitYaw: num(-180, 180),
+  orbitPitch: num(PITCH.min, PITCH.max),
   scopeOpen: bool,
   scopeView: oneOf(SCOPE_VIEWS),
   scopeBaud: num(BAUD.min, BAUD.max),

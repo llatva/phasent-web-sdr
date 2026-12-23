@@ -8,6 +8,7 @@ const KEYS: [string, string][] = [
   ['M', 'Mute'],
   ['+ −', 'Zoom in or out'],
   ['0', 'Show the whole band'],
+  ['D', '3D view, and back to 2D'],
   ['S', 'Signal view: constellation, phasor, eye'],
   ['B', 'Add a bookmark'],
   ['R', 'Receiver panel (left)'],
@@ -20,6 +21,8 @@ const MOUSE: [string, string][] = [
   ['Drag', 'Pan; on a filter edge or a border, move it'],
   ['Scroll', 'Zoom; with Shift, tune'],
   ['Shift + drag', 'Zoom to a range'],
+  ['Right drag', 'In the 3D view: rotate; also Ctrl + drag'],
+  ['Right double-click', 'In the 3D view: reset the direction'],
   ['Double-click', 'On a border: reset its position'],
 ];
 

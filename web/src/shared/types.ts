@@ -114,12 +114,30 @@ export interface RenderConfig {
   trace: [number, number, number];
 }
 
+/** Headroom of the trace and the 3D view above the waterfall's range, so that peaks stay visible. */
+export const HEADROOM_DB = 10;
+
+/** The 3D view: where to look from, and what to mark on the surface. Frequencies in Hz. */
+export interface Scene3d {
+  /** Column-major, from the box to clip coordinates. */
+  matrix: number[];
+  box: { x: number; y: number; z: number };
+  passband: [number, number];
+  dial: number;
+  /** Frequency under the pointer, and the carrier of the signal view. */
+  hover: number | null;
+  carrier: number | null;
+  dialColour: [number, number, number];
+  plainColour: [number, number, number];
+}
+
 export type RenderMessage =
   | { type: 'init'; canvas: OffscreenCanvas; module: WebAssembly.Module; stats: SharedArrayBuffer }
   | { type: 'source'; iq: Ring; rate: number }
   | { type: 'config'; config: RenderConfig }
   | { type: 'size'; width: number; height: number; dpr: number }
-  | { type: 'view'; f0: number; f1: number };
+  | { type: 'view'; f0: number; f1: number }
+  | { type: 'scene3d'; scene: Scene3d | null };
 
 export type SourceMessage =
   | { type: 'generator'; iq: Ring; stats: SharedArrayBuffer; rate: number }

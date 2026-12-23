@@ -2,7 +2,7 @@
 import { PHASENT_USB } from './radio/serial';
 import { compileDsp, instantiateDsp } from './shared/dsp-module';
 import { createRing } from './shared/ring';
-import { MODES, SCOPE_ROW, Stat, type CwEvent, type DspMessage, type DspParams, type FilterDesign, type FilterResponse, type Mode, type RecordEvent, type RecordKind, type RecordMessage, type RenderConfig, type RenderMessage, type SourceEvent, type SourceMessage, type WavInfo } from './shared/types';
+import { MODES, SCOPE_ROW, Stat, type CwEvent, type DspMessage, type DspParams, type FilterDesign, type FilterResponse, type Mode, type RecordEvent, type RecordKind, type RecordMessage, type RenderConfig, type RenderMessage, type Scene3d, type SourceEvent, type SourceMessage, type WavInfo } from './shared/types';
 import { openAudioInput, type AudioInput } from './sources/audio-input';
 import { GENERATOR_RATE } from './sources/generator';
 import captureUrl from './worklets/capture.ts?worker&url';
@@ -76,6 +76,11 @@ export class Engine {
 
   setView(f0: number, f1: number): void {
     this.toRender({ type: 'view', f0, f1 });
+  }
+
+  /** The 3D view, or null for the flat one. */
+  setScene3d(scene: Scene3d | null): void {
+    this.toRender({ type: 'scene3d', scene });
   }
 
   setSize(width: number, height: number, dpr: number): void {

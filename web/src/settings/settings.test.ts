@@ -4,7 +4,7 @@ import { MODES } from '../shared/types';
 import { bandMhz, bandsIn } from './bands';
 import { contrast, gradientTexture, isTheme, THEMES, themeFromJson, themeToJson, type Theme, waterfallMarks } from './themes';
 
-const changed: Settings = { ...structuredClone(DEFAULTS), mode: 'cw', eq: [1, -2, 3, 0, 15], theme: 'night', dialHz: 7_030_000 };
+const changed: Settings = { ...structuredClone(DEFAULTS), mode: 'cw', eq: [1, -2, 3, 0, 15], theme: 'night', view3d: true, orbitYaw: -120.5, orbitPitch: 90, dialHz: 7_030_000 };
 
 describe('settings file', () => {
   it('round-trips', () => {

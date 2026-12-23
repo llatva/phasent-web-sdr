@@ -10,6 +10,7 @@ All signal processing runs on your computer (inside web browser); the server onl
 *The built-in demo signals, with a CW beacon being decoded.*
 
 - Spectrum and waterfall drawn with WebGL, each half of the plot unless you move the border
+- 3D view of the spectrum over time, which you can turn and zoom
 - USB, LSB, CW, AM, synchronous AM and narrow FM
 - Morse decoder, 5 to 60 words per minute
 - Channel filter with selectable window function, stopband and transition width, and a plot of its response
@@ -62,10 +63,11 @@ On Linux, your user needs access to the serial port (usually the `dialout` group
 | Set the frequency | Scroll or click a digit; double-click or type to enter kHz |
 | Zoom | Scroll, the − and + buttons on the waterfall, or keys `+` and `-`; Shift + drag zooms to a range, **Full** or `0` shows everything |
 | Pan | Drag |
-| On a touch screen | Tap to tune, drag to pan, pinch to zoom; tap the frequency to type it in kHz |
+| On a touch screen | Tap to tune, drag to pan, pinch to zoom, move two fingers to rotate the 3D view; tap the frequency to type it in kHz |
 | Change the filter | Drag the passband edges in the spectrum |
 | Choose a filter width | The buttons under **Filter**; `F` steps to the next wider one |
 | Design the filter | **Filter design** on the left: window, stopband (Kaiser only) and transition width |
+| See the spectrum in 3D | **3D** on the waterfall, or `D`; the button becomes **2D** and takes you back. See below |
 | Look at a digital signal | **Signal view** on the waterfall, or `S`; see below |
 | Change band | The MHz buttons above the spectrum; greyed out until the app controls a radio |
 | Mode, mute | `1`–`6`, `M`; rest the pointer on a mode to see what it is for |
@@ -83,6 +85,17 @@ The bottom row shows whether reception works. **IQ** is the sample stream and **
 I/Q recordings are stereo WAV files, I left and Q right. A name containing the frequency, such as `band_7050000Hz.wav`, sets the scale; the app's own recordings also carry it inside the file. Recordings are only saved when they are stopped, so do not close the tab first.
 
 The band markers are for orientation; national rules differ.
+
+### 3D view
+
+![Signals as ridges in a landscape, with frequency along the front edge and time going back](docs/view-3d.png)
+
+The view fills the area of the spectrum and the waterfall. Frequency runs along the front edge, the newest spectrum is in front and older ones move back, and height and colour show the level.
+
+- **Rotate** by dragging with the right mouse button, or with Ctrl + drag. Double-click with the right button to reset the direction.
+- **Tune, pan and zoom** as in the flat view, except Shift + drag. A line on the surface shows the frequency that a click will tune to. It follows the floor below the pointer, so to tune to a tall signal, point at its foot rather than its top.
+
+The view shows the last 320 rows, about 11 seconds at 30 rows per second. A lower **Speed** under **Display** shows a longer time.
 
 ### Signal view
 
