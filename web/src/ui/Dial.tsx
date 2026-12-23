@@ -53,6 +53,8 @@ export function Dial(props: { app: App }) {
                   }}
                   onClick={(e) => {
                     const r = e.currentTarget.getBoundingClientRect();
+                    // A finger covers several digits, so a tap opens the editor.
+                    if ((e as unknown as PointerEvent).pointerType === 'touch') return void setEditing('');
                     // The second click of a double-click opens the editor.
                     if (e.detail < 2) change(k, e.clientY < r.top + r.height / 2 ? 1 : -1);
                   }}

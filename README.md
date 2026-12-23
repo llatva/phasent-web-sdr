@@ -18,6 +18,7 @@ All signal processing runs on your computer (inside web browser); the server onl
 - I/Q and audio recording, and playback of I/Q recordings
 - Bookmarks, amateur band markers, and predefined or custom themes
 - Band buttons in MHz, up to 6 m, that return to your last frequency and mode, for radios the app can tune
+- Adapts to phones and small windows: panels open over the waterfall, band and mode are drop-downs
 - Can be installed, and works without internet
 - Settings kept in the browser, with export and import as a file
 
@@ -59,6 +60,7 @@ On Linux, your user needs access to the serial port (usually the `dialout` group
 | Set the frequency | Scroll or click a digit; double-click or type to enter kHz |
 | Zoom | Scroll, the − and + buttons on the waterfall, or keys `+` and `-`; Shift + drag zooms to a range, **Full** or `0` shows everything |
 | Pan | Drag |
+| On a touch screen | Tap to tune, drag to pan, pinch to zoom; tap the frequency to type it in kHz |
 | Change the filter | Drag the passband edges in the spectrum |
 | Choose a filter width | The buttons under **Filter**; `F` steps to the next wider one |
 | Change band | The MHz buttons above the spectrum; greyed out until the app controls a radio |

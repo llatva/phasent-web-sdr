@@ -10,6 +10,13 @@ const EDGE_PX = 6;
 /** Reach of the border below the spectrum, and the least height it can have. */
 const BORDER_PX = 4;
 const TRACE_MIN = 40;
+/** The same reaches, and the least movement of a drag, for a mouse and for a finger. */
+const REACH = {
+  mouse: { edge: EDGE_PX, border: BORDER_PX, slip: 3 },
+  touch: { edge: 16, border: 14, slip: 8 },
+};
+const isTouch = (e: MouseEvent) => (e as PointerEvent).pointerType === 'touch';
+const reach = (e: MouseEvent) => REACH[isTouch(e) ? 'touch' : 'mouse'];
 const NORMAL = 'ui-monospace, "Cascadia Mono", Consolas, monospace';
 const RETRO = `"Phasent Retro", ${NORMAL}`;
 const FONTS = {
@@ -114,7 +121,7 @@ export function Waterfall(props: { app: App }) {
     // Frequency scale.
     c.fillStyle = ui.surface;
     c.fillRect(0, top, w, SCALE_HEIGHT);
-    const step = tickStep(hzPerPx(), 90);
+    const step = tickStep(hzPerPx(), w < 500 ? 70 : 90);
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     for (let f = Math.ceil(f0() / step) * step; f < f0() + app.view().span; f += step) {
@@ -231,15 +238,31 @@ export function Waterfall(props: { app: App }) {
   type Drag = { kind: 'lo' | 'hi' | 'pan' | 'border' | 'range'; x: number; y: number; mid: number; trace: number; moved: boolean };
   let drag: Drag | undefined;
 
-  function edgeAt(x: number): 'lo' | 'hi' | undefined {
+  function edgeAt(e: MouseEvent): 'lo' | 'hi' | undefined {
+    const x = localX(e);
+    const near = reach(e).edge;
     const [a, b] = edges();
     // When zoomed far out the edges overlap; then a click should tune.
-    if (b - a < 3 * EDGE_PX) return undefined;
-    return Math.abs(x - a) <= EDGE_PX ? 'lo' : Math.abs(x - b) <= EDGE_PX ? 'hi' : undefined;
+    if (b - a < 3 * near) return undefined;
+    return Math.abs(x - a) <= near ? 'lo' : Math.abs(x - b) <= near ? 'hi' : undefined;
   }
 
   const localX = (e: MouseEvent) => e.clientX - host.getBoundingClientRect().left;
-  const isBorder = (e: MouseEvent) => Math.abs(e.clientY - host.getBoundingClientRect().top - app.traceHeight()) <= BORDER_PX;
+  const isBorder = (e: MouseEvent) => Math.abs(e.clientY - host.getBoundingClientRect().top - app.traceHeight()) <= reach(e).border;
+
+  /** Fingers on the waterfall, by pointer id, and the state when the second one came down. */
+  const fingers = new Map<number, { x: number; y: number }>();
+  let pinch: { distance: number; span: number; rel: number } | undefined;
+
+  function spread(): { distance: number; at: number } {
+    const [a, b] = [...fingers.values()];
+    return { distance: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), at: (a.x + b.x) / 2 / size().w - 0.5 };
+  }
+
+  function lift(e: PointerEvent): void {
+    fingers.delete(e.pointerId);
+    if (fingers.size < 2) pinch = undefined;
+  }
 
   /** Snaps to hidden when there is too little room for a useful spectrum. */
   function resizeTrace(px: number): void {
@@ -250,24 +273,45 @@ export function Waterfall(props: { app: App }) {
     if (e.button !== 0 || !app.running()) return;
     overlay.setPointerCapture(e.pointerId);
     const x = localX(e);
-    const kind = isBorder(e) ? 'border' : e.shiftKey ? 'range' : ((labelAt(e) ? undefined : edgeAt(x)) ?? 'pan');
+    if (isTouch(e)) {
+      fingers.set(e.pointerId, { x, y: e.clientY });
+      if (fingers.size > 1) {
+        // No drag any more, so lifting the fingers does not tune.
+        drag = undefined;
+        const { distance, at } = spread();
+        const { mid, span } = app.view();
+        pinch = fingers.size === 2 ? { distance, span, rel: mid + at * span } : undefined;
+        return;
+      }
+    }
+    const kind = isBorder(e) ? 'border' : e.shiftKey ? 'range' : ((labelAt(e) ? undefined : edgeAt(e)) ?? 'pan');
     drag = { kind, x, y: e.clientY, mid: app.view().mid, trace: app.traceHeight(), moved: false };
   }
 
   function move(e: PointerEvent): void {
     const x = localX(e);
+    if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x, y: e.clientY });
+    if (pinch) {
+      // The frequency between the fingers stays between them.
+      const { distance, at } = spread();
+      const span = Math.min(app.rate(), Math.max(MIN_SPAN, (pinch.span * pinch.distance) / distance));
+      app.setView(pinch.rel - at * span, span);
+      return;
+    }
     if (!drag) {
+      // A finger does not hover.
+      if (isTouch(e)) return;
       const border = !!app.running() && isBorder(e);
       setOnBorder(border);
       setHover(app.running() && !border ? x : undefined);
-      setCursor(!app.running() ? 'default' : border ? 'ns-resize' : labelAt(e) ? 'pointer' : edgeAt(x) ? 'ew-resize' : 'crosshair');
+      setCursor(!app.running() ? 'default' : border ? 'ns-resize' : labelAt(e) ? 'pointer' : edgeAt(e) ? 'ew-resize' : 'crosshair');
       return;
     }
     if (drag.kind === 'border') {
       if (e.clientY !== drag.y) resizeTrace(drag.trace + e.clientY - drag.y);
       return;
     }
-    if (Math.abs(x - drag.x) > 3) drag.moved = true;
+    if (Math.abs(x - drag.x) > reach(e).slip) drag.moved = true;
     if (!drag.moved) return;
     setHover(undefined);
     if (drag.kind === 'range') {
@@ -283,6 +327,7 @@ export function Waterfall(props: { app: App }) {
   }
 
   function up(e: PointerEvent): void {
+    lift(e);
     const chosen = range();
     setRange(undefined);
     // A few pixels are a slip of the hand, not a range.
@@ -319,12 +364,13 @@ export function Waterfall(props: { app: App }) {
       <canvas
         ref={overlay}
         style={{ cursor: cursor() }}
-        aria-label="Spectrum and waterfall. Click to tune, drag to pan, scroll or Shift + drag to zoom."
+        aria-label="Spectrum and waterfall. Click to tune, drag to pan, scroll, pinch or Shift + drag to zoom."
         role="img"
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
-        onPointerCancel={() => {
+        onPointerCancel={(e) => {
+          lift(e);
           drag = undefined;
           setRange(undefined);
         }}

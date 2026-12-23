@@ -169,13 +169,6 @@ dd { margin: 0; text-align: right; }
 
 .unsupported { max-width: 60ch; margin: 15vh auto; padding: 0 20px; font-size: 15px; }
 
-@media (max-width: 760px) {
-  .shell { grid: 'bar bar' auto 'main main' minmax(0, 1fr) 'left right' auto 'status status' auto / minmax(0, 1fr) minmax(0, 1fr); }
-  .splitter { display: none; }
-  .panel { width: auto; height: 45vh; border-top: 1px solid var(--line); }
-  .panel:only-of-type { grid-column: 1 / -1; border-inline: 0; }
-}
-
 .grow { flex: 1; min-width: 0; }
 .section input[type='search'] { width: 100%; }
 .section .row { align-items: center; flex-wrap: wrap; }
@@ -217,3 +210,45 @@ input[type='color'] { width: 28px; min-height: 24px; height: 24px; padding: 2px 
 }
 
 .setup .select select, .setup .select input { width: 190px; }
+
+/* Phones and narrow windows; ui/narrow.ts has the same condition. */
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  html { overscroll-behavior: none; touch-action: manipulation; }
+  button, select, input:not([type='range'], [type='checkbox'], [type='color']) { min-height: 38px; }
+  /* Smaller text makes some phones zoom in on the field. */
+  select, input { font-size: 16px; }
+  input[type='range'] { min-height: 28px; }
+  input[type='checkbox'] { width: 20px; height: 20px; }
+  summary { padding-block: 10px; }
+  .section { padding-bottom: 14px; gap: 10px; }
+  .icon, .cw-side button, .notices button { min-width: 38px; }
+
+  /* First the frequency between the two panel buttons, then the controls. */
+  .bar { gap: 6px 8px; padding: 6px 8px; }
+  .bar > * { order: 1; }
+  .bar > .toggle, .bar > .dial, .bar > .dial-input { order: 0; }
+  .bar > .toggle { padding-inline: 8px; }
+  .bar > .toggle:last-child { margin-left: 0; }
+  .dial, .dial-input { flex: 1 0 auto; justify-content: center; }
+  .dial-input { width: 0; font-size: 24px; }
+  .bar > select { flex: 1 0 64px; padding-inline: 6px 2px; }
+  .bar > select[aria-label='Band'] { flex-basis: 90px; }
+  .volume { flex: 2 0 112px; max-width: none; }
+  .smeter { flex: 1 0 165px; }
+  /* The status row names the source too. */
+  .source span { display: none; }
+
+  .panel { grid-area: main; z-index: 3; width: min(340px, 88vw); border: 0; overscroll-behavior: contain; }
+  .left { justify-self: start; }
+  .right { justify-self: end; }
+  .backdrop { grid-area: main; z-index: 2; background: #0008; }
+
+  .start { padding: 12px; }
+  .start > .logo { min-height: 90px; }
+  .title { flex: none; }
+  .status { gap: 0 14px; padding-inline: 8px; }
+  .legal { flex-wrap: wrap; justify-content: center; }
+}
+@media (max-width: 370px) {
+  .dial, :root[data-font='retro'] .dial { font-size: 24px; }
+}

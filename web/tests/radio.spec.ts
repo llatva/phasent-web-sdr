@@ -186,3 +186,15 @@ test('the frequency correction moves the signals, not the dial', async ({ page }
   await page.evaluate(() => phasent.setCorrection(0));
   expect(await page.evaluate(() => phasent.centre())).toBeCloseTo(21_190_000, 3);
 });
+
+test('on a small screen the band is chosen from a list', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const band = page.getByRole('combobox', { name: 'Band' });
+  await expect(band).toHaveValue('40 m');
+  await expect(band.locator('option:not([hidden])')).toHaveText(['5 MHz', '7 MHz', '10 MHz', '14 MHz', '18 MHz', '21 MHz', '24 MHz', '28 MHz', '50 MHz']);
+  await band.selectOption('20 m');
+  await expect.poll(() => page.evaluate(() => [radio.dial, phasent.settings.mode])).toEqual([14_200_000, 'usb']);
+  await expect(page.getByRole('combobox', { name: 'Mode' })).toHaveValue('usb');
+  await page.evaluate(() => phasent.tune(15_000_000));
+  await expect(band).toHaveValue('');
+});

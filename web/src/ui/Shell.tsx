@@ -1,12 +1,13 @@
 import { createSignal, For, onCleanup, Show } from 'solid-js';
 import { MIN_SPAN, type App } from '../app';
-import { MODES, Stat } from '../shared/types';
+import { MODES, Stat, type Mode } from '../shared/types';
 import { CwText } from './CwText';
 import { Dial } from './Dial';
 import { formatTime, MODE_NAMES, sUnits } from './format';
 import { ReceiverPanel, ViewPanel } from './Panel';
 import { bandMhz } from '../settings/bands';
 import { canInstall, install, update, updateReady } from '../offline';
+import { narrow } from './narrow';
 import { RadioSetup } from './RadioSetup';
 import { Splitter } from './Splitter';
 import { StatusBar } from './StatusBar';
@@ -17,9 +18,17 @@ declare const __VERSION__: string;
 
 export function Shell(props: { app: App }) {
   const app = props.app;
+  /** On a phone one panel at a time covers the waterfall. Not saved, so it starts closed. */
+  const [drawer, setDrawer] = createSignal<'left' | 'right'>();
+  const isOpen = (side: 'left' | 'right') => (narrow() ? drawer() === side : app.settings[`${side}Open`]);
+  function toggle(side: 'left' | 'right'): void {
+    if (narrow()) setDrawer((d) => (d === side ? undefined : side));
+    else app.setSettings(`${side}Open`, (v) => !v);
+  }
 
   function key(e: KeyboardEvent): void {
     const t = e.target as HTMLElement;
+    if (e.key === 'Escape' && narrow()) setDrawer(undefined);
     if (e.ctrlKey || e.metaKey || e.altKey || t.closest('input, select, textarea')) return;
     const { step, dialHz } = app.settings;
     const actions: Record<string, () => void> = {
@@ -31,9 +40,10 @@ export function Shell(props: { app: App }) {
       b: () => app.addBookmark(''),
       f: app.nextPreset,
       m: () => app.setMuted(!app.muted()),
-      r: () => app.setSettings('leftOpen', (v) => !v),
-      v: () => app.setSettings('rightOpen', (v) => !v),
+      r: () => toggle('left'),
+      v: () => toggle('right'),
       p: () => {
+        if (narrow()) return void setDrawer((d) => (d ? undefined : 'left'));
         const open = !(app.settings.leftOpen || app.settings.rightOpen);
         app.setSettings({ leftOpen: open, rightOpen: open });
       },
@@ -50,28 +60,30 @@ export function Shell(props: { app: App }) {
   return (
     <div class="shell">
       <header class="bar">
-        <button class="toggle" aria-expanded={app.settings.leftOpen} title="Key R" onClick={() => app.setSettings('leftOpen', (v) => !v)}>
+        <button class="toggle" aria-expanded={isOpen('left')} title="Key R" onClick={() => toggle('left')}>
           Receiver
         </button>
         <Dial app={app} />
-        <div class="modes" role="radiogroup" aria-label="Mode">
-          <For each={MODES}>
-            {(m, k) => (
-              <button role="radio" aria-checked={app.settings.mode === m} title={`Key ${k() + 1}`} onClick={() => app.setMode(m)}>
-                {MODE_NAMES[m]}
-              </button>
-            )}
-          </For>
-        </div>
+        <Show when={!narrow()} fallback={<BandAndMode app={app} />}>
+          <div class="modes" role="radiogroup" aria-label="Mode">
+            <For each={MODES}>
+              {(m, k) => (
+                <button role="radio" aria-checked={app.settings.mode === m} title={`Key ${k() + 1}`} onClick={() => app.setMode(m)}>
+                  {MODE_NAMES[m]}
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
         <SMeter app={app} />
         <div class="volume">
           <button aria-pressed={app.muted()} title="Key M" onClick={() => app.setMuted(!app.muted())}>{app.muted() ? 'Muted' : 'Mute'}</button>
           <input type="range" aria-label="Volume" min={0} max={1} step={0.01} value={app.settings.volume}
             onInput={(e) => app.setSettings('volume', e.currentTarget.valueAsNumber)} />
         </div>
-        <div class="title" title={`Phasent web SDR (by OH3HZB) v${__VERSION__}`}>
-          Phasent web SDR (by OH3HZB) <small>v{__VERSION__}</small>
-        </div>
+        <Show when={!narrow()}>
+          <Title />
+        </Show>
         <Show when={app.recording()}>
           {(r) => (
             <button class="recording" onClick={() => void app.stopRecording()}>
@@ -87,24 +99,26 @@ export function Shell(props: { app: App }) {
             </div>
           )}
         </Show>
-        <button class="toggle" aria-expanded={app.settings.rightOpen} title="Key V" onClick={() => app.setSettings('rightOpen', (v) => !v)}>
+        <button class="toggle" aria-expanded={isOpen('right')} title="Key V" onClick={() => toggle('right')}>
           View
         </button>
       </header>
-      <Show when={app.settings.leftOpen}>
+      <Show when={isOpen('left')}>
         <ReceiverPanel app={app} />
       </Show>
       <main>
-        <div class="bands" role="group" aria-label="Band">
-          <For each={app.bands()}>
-            {(b) => (
-              <button aria-label={`${bandMhz(b)} MHz, ${b.name}`} aria-pressed={app.bandNow()?.name === b.name} disabled={!app.radioOn()}
-                title={app.radioOn() ? `${b.name}: returns to your last frequency` : `${b.name}: connect a radio that the app can tune`}
-                onClick={() => app.goBand(b)}>{bandMhz(b)}</button>
-            )}
-          </For>
-          <span>MHz</span>
-        </div>
+        <Show when={!narrow()}>
+          <div class="bands" role="group" aria-label="Band">
+            <For each={app.bands()}>
+              {(b) => (
+                <button aria-label={`${bandMhz(b)} MHz, ${b.name}`} aria-pressed={app.bandNow()?.name === b.name} disabled={!app.radioOn()}
+                  title={app.radioOn() ? `${b.name}: returns to your last frequency` : `${b.name}: connect a radio that the app can tune`}
+                  onClick={() => app.goBand(b)}>{bandMhz(b)}</button>
+              )}
+            </For>
+            <span>MHz</span>
+          </div>
+        </Show>
         <div class="plot">
           <Waterfall app={app} />
           <Show when={!app.running()}>
@@ -121,13 +135,43 @@ export function Shell(props: { app: App }) {
           </div>
         </div>
       </main>
-      <Splitter app={app} side="left" />
-      <Splitter app={app} side="right" />
-      <Show when={app.settings.rightOpen}>
+      <Show when={!narrow()} fallback={<Show when={drawer()}><div class="backdrop" onClick={() => setDrawer(undefined)} /></Show>}>
+        <Splitter app={app} side="left" />
+        <Splitter app={app} side="right" />
+      </Show>
+      <Show when={isOpen('right')}>
         <ViewPanel app={app} />
       </Show>
       <StatusBar app={app} />
     </div>
+  );
+}
+
+function Title() {
+  return (
+    <div class="title" title={`Phasent web SDR (by OH3HZB) v${__VERSION__}`}>
+      Phasent web SDR (by OH3HZB) <small>v{__VERSION__}</small>
+    </div>
+  );
+}
+
+/** Drop-downs in place of the two rows of buttons, for small screens. */
+function BandAndMode(props: { app: App }) {
+  const app = props.app;
+  return (
+    <>
+      <select aria-label="Band" disabled={!app.radioOn()} title={app.radioOn() ? 'Returns to your last frequency on the band' : 'Connect a radio that the app can tune'}
+        onChange={(e) => {
+          const b = app.bands().find((x) => x.name === e.currentTarget.value);
+          if (b) app.goBand(b);
+        }}>
+        <option value="" disabled hidden selected={!app.bandNow()}>Band</option>
+        <For each={app.bands()}>{(b) => <option value={b.name} selected={app.bandNow()?.name === b.name}>{bandMhz(b)} MHz</option>}</For>
+      </select>
+      <select aria-label="Mode" onChange={(e) => app.setMode(e.currentTarget.value as Mode)}>
+        <For each={MODES}>{(m) => <option value={m} selected={app.settings.mode === m}>{MODE_NAMES[m]}</option>}</For>
+      </select>
+    </>
   );
 }
 
@@ -174,6 +218,9 @@ function Start(props: { app: App }) {
   return (
     <div class="start">
       <div class="logo" role="img" aria-label="Phasent logo" />
+      <Show when={narrow()}>
+        <Title />
+      </Show>
       <div class="section setup">
         <RadioSetup app={props.app} />
       </div>
