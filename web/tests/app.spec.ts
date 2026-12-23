@@ -34,7 +34,7 @@ async function columns(page: Page): Promise<number[]> {
     const c = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!;
     c.drawImage(bmp, 0, 0);
     const h = 30;
-    const { data } = c.getImageData(0, 206, bmp.width, h);
+    const { data } = c.getImageData(0, phasent.traceHeight() + phasent.scaleHeight() + 8, bmp.width, h);
     return Array.from({ length: bmp.width }, (_, x) => {
       let s = 0;
       for (let y = 0; y < h; y++) for (let k = 0; k < 3; k++) s += data[4 * (y * bmp.width + x) + k];
@@ -374,7 +374,7 @@ test('custom themes can be made, shared and deleted', async ({ page }, info) => 
 
 test('the status row reports losses for a while, then calms down', async ({ page }) => {
   const status = page.getByRole('contentinfo', { name: 'Status' });
-  await expect(status).toHaveText(/IQ\s*Not connected\s*CTRL\s*Not connected$/);
+  await expect(status).toHaveText(/IQ\s*Not connected\s*CTRL\s*Not connected\s*Shortcuts$/);
   await demo(page);
   await expect(status).toHaveText(/IQ\s*Demo/);
   await expect(status).toHaveText(/DSP load\s*\d+ %/);
@@ -558,7 +558,7 @@ test('panels and spectrum are resized by dragging, snap closed and are remembere
     await page.mouse.move(x + dx, y + dy);
     await page.mouse.up();
   };
-  const trace = () => page.evaluate(() => phasent.settings.traceHeight);
+  const trace = () => page.evaluate(() => phasent.traceHeight());
 
   await drag(283, 400, 100, 0);
   expect((await box('.left')).width).toBe(380);
@@ -572,22 +572,32 @@ test('panels and spectrum are resized by dragging, snap closed and are remembere
 
   // The spectrum: the border moves with the pointer and does not tune.
   const top = (await box('.plot')).y;
+  // Half each at first, also after a change of the window's height.
+  const half = async () => Math.round(((await box('.plot')).height - 38) / 2);
+  const start = await half();
+  expect(await trace()).toBe(start);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await expect.poll(trace).toBe(start + 100);
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await expect.poll(trace).toBe(start);
   const dial = await page.evaluate(() => phasent.settings.dialHz);
-  await drag(600, top + 162, 0, 100);
-  expect(await trace()).toBe(260);
+  await drag(600, top + start + 2, 0, -70);
+  expect(await trace()).toBe(start - 70);
   await page.screenshot({ path: 'test-results/resized.png' });
-  await drag(600, top + 260, 0, -255);
+  await drag(600, top + start - 70, 0, 75 - start);
   expect(await trace()).toBe(0);
   await drag(600, top + 1, 0, 200);
   expect(await trace()).toBe(200);
   await drag(600, top + 200, 0, 2000);
   expect(await trace()).toBe(Math.floor((await box('.plot')).height - 38 - 100));
+  const dragged = await trace();
   await page.setViewportSize({ width: 1400, height: 600 });
-  await expect.poll(() => page.evaluate(() => phasent.traceHeight())).toBe(Math.floor((await box('.plot')).height - 138));
+  await expect.poll(trace).toBeLessThan(dragged - 100);
+  expect(await trace()).toBeLessThanOrEqual((await box('.plot')).height - 138);
   await page.setViewportSize({ width: 1400, height: 800 });
-  await expect.poll(() => page.evaluate(() => phasent.traceHeight())).toBe(await trace());
+  await expect.poll(trace).toBe(dragged);
   await page.mouse.dblclick(600, top + (await trace()));
-  expect(await trace()).toBe(160);
+  expect(await trace()).toBe(start);
   expect(await page.evaluate(() => phasent.settings.dialHz)).toBe(dial);
 
   // With the keyboard, and without tuning.
@@ -635,4 +645,39 @@ test('screenshots', async ({ page }) => {
     await page.waitForTimeout(300);
     await page.screenshot({ path: `test-results/${theme}.png` });
   }
+});
+
+test('mode tooltips, panel arrows and the list of shortcuts', async ({ page }) => {
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Phasent web SDR by OH3HZB\s*Version \d+\.\d+\.\d+/);
+  const sam = page.getByRole('radio', { name: 'SAM', exact: true });
+  const tip = sam.locator('.tip');
+  await expect(tip).toBeHidden();
+  await sam.hover();
+  await expect(tip).toBeVisible();
+  await expect(tip).toHaveText(/Synchronous AM\s*5\s*AM with less distortion/);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: 'test-results/tooltip.png' });
+
+  const receiver = page.getByRole('button', { name: 'Receiver', exact: true });
+  const view = page.getByRole('button', { name: 'View', exact: true });
+  await expect(receiver).toHaveText('« Receiver');
+  await expect(view).toHaveText('View »');
+  await page.keyboard.press('p');
+  await expect(receiver).toHaveText('Receiver »');
+  await expect(view).toHaveText('« View');
+
+  await page.keyboard.press('?');
+  const list = page.getByRole('dialog', { name: 'Shortcuts' });
+  await expect(list).toBeVisible();
+  await page.screenshot({ path: 'test-results/shortcuts.png' });
+  await page.keyboard.press('r'); // Not while the list is open.
+  await expect(receiver).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+  await page.getByRole('button', { name: 'Shortcuts' }).click();
+  await list.getByRole('button', { name: 'Close' }).click();
+  await expect(list).toBeHidden();
+
+  await demo(page);
+  await expect(page).toHaveTitle('14.110.000 USB – Phasent web SDR');
 });

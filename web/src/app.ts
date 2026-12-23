@@ -4,13 +4,18 @@ import { createStore, reconcile, unwrap } from 'solid-js/store';
 import { Engine } from './engine';
 import { LO_OFFSET_HZ, PHASENT_USB, Radio, TUNING_RANGE, type RadioEvent } from './radio/serial';
 import { bandsIn, type Band } from './settings/bands';
-import { AGC_MS, BLANKER, filterPresets, load, MIN_WIDTH, EDGE_LIMIT, maxWidth, save, TRACE_MAX, SQUELCH_OFF, type Bookmark, type RadioKind, type Settings } from './settings/settings';
+import { AGC_MS, BLANKER, filterPresets, load, MIN_WIDTH, EDGE_LIMIT, maxWidth, save, SQUELCH_OFF, type Bookmark, type RadioKind, type Settings } from './settings/settings';
 import { applyTheme, findTheme, gradientTexture, isPredefined, rgb, type Theme } from './settings/themes';
 import { Stat, type CwEvent, type DspParams, type Mode, type RecordKind } from './shared/types';
 import { MODE_NAMES } from './ui/format';
 import { PHASENT_INPUT, type AudioInput } from './sources/audio-input';
 import { GENERATOR_CENTRE } from './sources/generator';
 import { centreFromName, readWavInfo } from './sources/wav';
+import { narrow } from './ui/narrow';
+
+/** Least height of the spectrum, and its height on a phone, in CSS pixels. */
+const TRACE_MIN = 40;
+const NARROW_TRACE = 160;
 
 export type SourceKind = 'generator' | 'file' | 'audio' | 'bulk';
 export interface Running {
@@ -109,8 +114,19 @@ function createApp() {
   /** Height of the whole plot, set by the waterfall. */
   const [plotHeight, setPlotHeight] = createSignal(Infinity);
   /** The waterfall always keeps some height, also in a small window. */
-  const maxTrace = () => Math.max(0, Math.min(TRACE_MAX, Math.floor(plotHeight() - scaleHeight() - 100)));
-  const traceHeight = () => Math.min(settings.traceHeight, maxTrace());
+  const maxTrace = () => Math.max(0, Math.floor(plotHeight() - scaleHeight() - 100));
+  /** Height that the spectrum and the waterfall share. */
+  const sharedHeight = () => Math.max(1, plotHeight() - scaleHeight());
+  const traceHeight = () => {
+    if (settings.traceShare === 0) return 0;
+    // Half each on a desktop; a phone needs the room for the waterfall.
+    const px = settings.traceShare === null && narrow() ? Math.min(NARROW_TRACE, sharedHeight() / 2) : sharedHeight() * (settings.traceShare ?? 0.5);
+    return Math.min(Math.round(px), maxTrace());
+  };
+  /** Snaps to hidden when there is too little room for a useful spectrum. */
+  function setTraceHeight(px: number): void {
+    setSettings('traceShare', px < TRACE_MIN / 2 ? 0 : Math.min(maxTrace(), Math.max(TRACE_MIN, px)) / sharedHeight());
+  }
   const filter = () => settings.filters[settings.mode];
 
   const params = (): DspParams => ({
@@ -552,7 +568,7 @@ function createApp() {
   return {
     settings, setSettings, running, busy, message, setMessage, radioOn, radioHeard, cwText, cwWpm, clearCwText: () => setCwText(''), muted, setMuted, centre, view, setView, zoom, engine,
     recording, recorded, folder, chooseFolder, record, stopRecording: () => engine.stopRecording(),
-    addBookmark, recall, removeBookmark, renameBookmark, theme, addTheme, editTheme, removeTheme, scaleHeight, setPlotHeight, maxTrace, traceHeight,
+    addBookmark, recall, removeBookmark, renameBookmark, theme, addTheme, editTheme, removeTheme, scaleHeight, setPlotHeight, maxTrace, sharedHeight, traceHeight, setTraceHeight,
     rate, filter, tune, retune, setMode, setFilter, applyPreset, nextPreset, bands, bandNow, goBand, setCorrection, setAutoBalance, setGain, setSwap, replaceSettings, setRadioKind, setCustom, setCustomCentre, setCustomOffset, choosePort, custom, fixed, demo, openFile, connect, connectBulk, stop,
     /** Tells the app what the dial shows when there is no serial link. */
     setRadioDial: (hz: number) => batch(() => { setCentre(radioCentre(hz)); setSettings('dialHz', hz); }),

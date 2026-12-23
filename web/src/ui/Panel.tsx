@@ -129,6 +129,7 @@ export function ReceiverPanel(props: { app: App }) {
 /** Everything that affects what you see, then the app itself. */
 export function ViewPanel(props: { app: App }) {
   const app = props.app;
+  const sharePercent = () => Math.round((100 * app.traceHeight()) / app.sharedHeight());
   const s = app.settings;
   const set = app.setSettings;
 
@@ -151,9 +152,9 @@ export function ViewPanel(props: { app: App }) {
         <Select label="FFT size" value={s.fftSize} onChange={(v) => set('fftSize', v)}
           options={FFT_SIZES.map((n) => [n, `${n} (${(app.rate() / n).toFixed(1)} Hz)`] as const)} />
         <Slider label="Speed" min={5} max={60} value={s.rowsPerSecond} text={`${s.rowsPerSecond} rows/s`} onInput={(v) => set('rowsPerSecond', v)} />
-        <Slider label="Trace height" min={0} max={app.maxTrace()} step={10} value={app.traceHeight()} text={app.traceHeight() ? `${app.traceHeight()} px` : 'Off'} reset={DEFAULTS.traceHeight}
-          onInput={(v) => set('traceHeight', v)} />
-        <Slider label="Trace smoothing" min={0} max={0.98} step={0.02} value={1 - s.averaging} text={`${Math.round((1 - s.averaging) * 100)} %`}
+        <Slider label="Spectrum height" min={0} max={Math.floor((100 * app.maxTrace()) / app.sharedHeight())} value={sharePercent()}
+          text={sharePercent() ? `${sharePercent()} %` : 'Off'} reset={50} onInput={(v) => app.setTraceHeight((v / 100) * app.sharedHeight())} />
+        <Slider label="Spectrum smoothing" min={0} max={0.98} step={0.02} value={1 - s.averaging} text={`${Math.round((1 - s.averaging) * 100)} %`}
           onInput={(v) => set('averaging', 1 - v)} />
         <Check label="Peak hold" checked={s.peakHold} onChange={(v) => set('peakHold', v)} />
         <Select label="Amateur bands" value={s.bandRegion} onChange={(v) => set('bandRegion', v)}

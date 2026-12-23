@@ -18,7 +18,7 @@ const RECENT_MS = 10_000;
 const kHz = (hz: number) => (hz / 1000).toFixed(1);
 
 /** The few measurements that tell whether reception works. Details are under Diagnostics. */
-export function StatusBar(props: { app: App }) {
+export function StatusBar(props: { app: App; onShortcuts: () => void }) {
   const app = props.app;
   const { stats } = app.engine;
   const [now, setNow] = createSignal(read());
@@ -87,6 +87,7 @@ export function StatusBar(props: { app: App }) {
         <Value name="Audio dropouts" item={count(now().dropouts, since().dropouts)} title="Since the start" />
         <Value name="DSP load" item={{ state: now().load > 0.7 ? 'warn' : 'off', text: `${Math.round(now().load * 100)} %` }} title="Share of one processor core" />
       </Show>
+      <button title="Keyboard and mouse (key ?)" onClick={() => props.onShortcuts()}>Shortcuts</button>
     </footer>
   );
 }

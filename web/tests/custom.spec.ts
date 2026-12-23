@@ -74,7 +74,7 @@ const strongest = async (page: Page) => {
     const c = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!;
     c.drawImage(bmp, 0, 0);
     const sum = new Float64Array(bmp.width);
-    const { data } = c.getImageData(0, 206, bmp.width, 40);
+    const { data } = c.getImageData(0, phasent.traceHeight() + phasent.scaleHeight() + 8, bmp.width, 40);
     for (let k = 0; k < data.length / 4; k++) sum[k % bmp.width] += data[4 * k] + data[4 * k + 1] + data[4 * k + 2];
     const { mid, span } = phasent.view();
     return phasent.centre() + mid + ((sum.indexOf(Math.max(...sum)) + 0.5) / bmp.width - 0.5) * span;

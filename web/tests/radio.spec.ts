@@ -76,7 +76,7 @@ test('takes the frequency from the radio and shows its signal', async ({ page })
     const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
     const c = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!;
     c.drawImage(bmp, 0, 0);
-    const d = c.getImageData(0, 206, bmp.width, 1).data;
+    const d = c.getImageData(0, phasent.traceHeight() + phasent.scaleHeight() + 8, bmp.width, 1).data;
     let best = 0;
     for (let x = 0; x < bmp.width; x++) if (d[4 * x] + d[4 * x + 1] + d[4 * x + 2] > d[4 * best] + d[4 * best + 1] + d[4 * best + 2]) best = x;
     return 7_090_000 + ((best + 0.5) / bmp.width - 0.5) * 48000;

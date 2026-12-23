@@ -58,6 +58,17 @@ describe('settings file', () => {
   });
 });
 
+it('keeps a hidden spectrum from settings with a height in pixels', () => {
+  const old = (traceHeight: number) => {
+    const file = JSON.parse(toJson(DEFAULTS)) as { settings: Record<string, unknown> };
+    delete file.settings.traceShare;
+    file.settings.traceHeight = traceHeight;
+    return fromJson(JSON.stringify(file));
+  };
+  expect(old(0)).toMatchObject({ traceShare: 0 });
+  expect(old(160)).toMatchObject({ traceShare: null });
+});
+
 describe('presets', () => {
   it('are valid, get wider, and include the default filter', () => {
     for (const mode of MODES) {

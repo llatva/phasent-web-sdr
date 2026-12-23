@@ -9,7 +9,7 @@ All signal processing runs on your computer (inside web browser); the server onl
 
 *The built-in demo signals, with a CW beacon being decoded.*
 
-- Spectrum and waterfall drawn with WebGL
+- Spectrum and waterfall drawn with WebGL, each half of the plot unless you move the border
 - USB, LSB, CW, AM, synchronous AM and narrow FM
 - Morse decoder, 5 to 60 words per minute
 - Noise reduction, noise blanker, automatic notch, equaliser and squelch
@@ -64,13 +64,14 @@ On Linux, your user needs access to the serial port (usually the `dialout` group
 | Change the filter | Drag the passband edges in the spectrum |
 | Choose a filter width | The buttons under **Filter**; `F` steps to the next wider one |
 | Change band | The MHz buttons above the spectrum; greyed out until the app controls a radio |
-| Mode, mute | `1`–`6`, `M` |
-| Show or hide the panels | `R` receiver (left), `V` view (right), `P` both |
-| Resize the panels or the spectrum | Drag the border; all the way to the edge hides it, double-click resets it |
+| Mode, mute | `1`–`6`, `M`; rest the pointer on a mode to see what it is for |
+| Show or hide the panels | **« Receiver** and **View »** in the top row, or `R` receiver (left), `V` view (right), `P` both |
+| Resize the panels or the spectrum | Drag the border; all the way to the edge hides it, double-click resets it. The spectrum keeps its share when the window changes; on a phone it starts lower than half |
 | Bookmark | `B`, or **Bookmarks** on the left; click its label in the spectrum to return |
 | Reduce noise | **Noise** on the left: noise reduction for hiss, blanker for clicks, notch for whistles |
 | Read Morse | Choose CW and tune to a signal; the text appears at the bottom of the waterfall. Turn it off with **Decode Morse** under **Filter** |
 | Record | **Record** on the left, I/Q or audio, into a folder you choose |
+| See all shortcuts | `?`, or **Shortcuts** at the bottom right |
 | Make a theme | **Theme** on the right, then **Customise**; colours and font can be changed |
 
 The bottom row shows whether reception works. **IQ** is the sample stream and **CTRL** the serial control: a filled circle is good, a square needs attention, a hollow circle is not in use. Lost samples and audio dropouts are highlighted for 10 seconds after a new one. More measurements are under **Diagnostics**.

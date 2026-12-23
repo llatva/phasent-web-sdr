@@ -2,6 +2,15 @@ import type { Mode } from '../shared/types';
 
 export const MODE_NAMES: Record<Mode, string> = { usb: 'USB', lsb: 'LSB', cw: 'CW', am: 'AM', sam: 'SAM', nfm: 'FM' };
 
+export const MODE_HELP: Record<Mode, { name: string; use: string }> = {
+  usb: { name: 'Upper sideband', use: 'Voice above 10 MHz, and most digital modes' },
+  lsb: { name: 'Lower sideband', use: 'Amateur voice below 10 MHz' },
+  cw: { name: 'Morse code', use: 'Narrow filter, and decoding into text' },
+  am: { name: 'Amplitude modulation', use: 'Broadcast stations and aircraft' },
+  sam: { name: 'Synchronous AM', use: 'AM with less distortion when the signal fades' },
+  nfm: { name: 'Narrow FM', use: 'Repeaters and local voice contacts' },
+};
+
 /** 14074000 -> "14.074.000". */
 export function formatHz(hz: number): string {
   return String(Math.round(hz)).padStart(4, '0').replace(/\B(?=(\d{3})+$)/g, '.');

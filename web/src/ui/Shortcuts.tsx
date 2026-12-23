@@ -1,0 +1,47 @@
+import { For } from 'solid-js';
+
+const KEYS: [string, string][] = [
+  ['← →', 'Tune one step; with Shift ten steps'],
+  ['0–9', 'With the frequency selected: type it in kHz'],
+  ['1–6', 'Mode: USB, LSB, CW, AM, SAM, FM'],
+  ['F', 'Next wider filter'],
+  ['M', 'Mute'],
+  ['+ −', 'Zoom in or out'],
+  ['0', 'Show the whole band'],
+  ['B', 'Add a bookmark'],
+  ['R', 'Receiver panel (left)'],
+  ['V', 'View panel (right)'],
+  ['P', 'Both panels'],
+  ['?', 'This list'],
+];
+const MOUSE: [string, string][] = [
+  ['Click', 'Tune'],
+  ['Drag', 'Pan; on a filter edge or a border, move it'],
+  ['Scroll', 'Zoom; with Shift, tune'],
+  ['Shift + drag', 'Zoom to a range'],
+  ['Double-click', 'On a border: reset its position'],
+];
+
+const List = (props: { title: string; rows: [string, string][] }) => (
+  <>
+    <h3>{props.title}</h3>
+    <dl>
+      <For each={props.rows}>{([key, what]) => <><dt><kbd>{key}</kbd></dt><dd>{what}</dd></>}</For>
+    </dl>
+  </>
+);
+
+export function Shortcuts(props: { ref: (el: HTMLDialogElement) => void }) {
+  let dialog!: HTMLDialogElement;
+  return (
+    <dialog class="shortcuts" aria-label="Shortcuts" ref={(el) => props.ref((dialog = el))}
+      // The dialog itself is hit only outside its contents.
+      onClick={(e) => e.target === dialog && dialog.close()}>
+      <div>
+        <List title="Keyboard" rows={KEYS} />
+        <List title="Mouse, on the spectrum and waterfall" rows={MOUSE} />
+        <button onClick={() => dialog.close()}>Close</button>
+      </div>
+    </dialog>
+  );
+}

@@ -77,7 +77,8 @@ export interface Settings {
   rangeMax: number;
   averaging: number;
   peakHold: boolean;
-  traceHeight: number;
+  /** Spectrum height as a share of spectrum and waterfall together. Null: chosen by the app. */
+  traceShare: number | null;
   /** Left panel: receiving. Right panel: look and feel, and the app itself. */
   leftOpen: boolean;
   rightOpen: boolean;
@@ -98,7 +99,6 @@ export const INPUT_RATES = [0, 44_100, 48_000, 96_000, 192_000] as const;
 export const BAUD_RATES = [4800, 9600, 19_200, 38_400, 57_600, 115_200] as const;
 
 export const PANEL_WIDTH = { min: 240, max: 600 } as const;
-export const TRACE_MAX = 800;
 
 export const SECTIONS = ['Filter', 'Audio', 'Noise', 'Radio', 'Bookmarks', 'Record', 'Display', 'Theme', 'Settings file', 'Diagnostics'] as const;
 export type SectionTitle = (typeof SECTIONS)[number];
@@ -155,7 +155,7 @@ export const DEFAULTS: Settings = {
   rangeMax: -60,
   averaging: 0.3,
   peakHold: false,
-  traceHeight: 160,
+  traceShare: null,
   leftOpen: true,
   rightOpen: true,
   leftWidth: 280,
@@ -265,7 +265,7 @@ const CHECKS: { [K in keyof Settings]: Check<Settings[K]> } = {
   rangeMax: num(-150, 20),
   averaging: num(0.02, 1),
   peakHold: bool,
-  traceHeight: num(0, TRACE_MAX),
+  traceShare: (v): v is number | null => v === null || num(0, 1)(v),
   leftOpen: bool,
   rightOpen: bool,
   leftWidth: num(PANEL_WIDTH.min, PANEL_WIDTH.max),
@@ -279,6 +279,8 @@ function check(raw: Record<string, unknown>): { settings: Settings; problems: st
   const problems: string[] = [];
   // Before the panel was split in two, one setting covered both.
   if (raw.panelOpen === false) raw = { leftOpen: false, rightOpen: false, ...raw };
+  // It was a height in pixels before; only hiding the spectrum carries over.
+  if (raw.traceHeight === 0) raw = { traceShare: 0, ...raw };
   for (const [key, valid] of Object.entries(CHECKS)) {
     if (!(key in raw)) continue;
     if ((valid as Check<unknown>)(raw[key])) settings[key] = structuredClone(raw[key]);

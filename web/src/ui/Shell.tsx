@@ -1,20 +1,22 @@
-import { createSignal, For, onCleanup, Show } from 'solid-js';
+import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 import { MIN_SPAN, type App } from '../app';
 import { MODES, Stat, type Mode } from '../shared/types';
 import { CwText } from './CwText';
 import { Dial } from './Dial';
-import { formatTime, MODE_NAMES, sUnits } from './format';
+import { formatHz, formatTime, MODE_HELP, MODE_NAMES, sUnits } from './format';
 import { ReceiverPanel, ViewPanel } from './Panel';
 import { bandMhz } from '../settings/bands';
 import { canInstall, install, update, updateReady } from '../offline';
 import { narrow } from './narrow';
 import { RadioSetup } from './RadioSetup';
+import { Shortcuts } from './Shortcuts';
 import { Splitter } from './Splitter';
 import { StatusBar } from './StatusBar';
 import { Waterfall } from './Waterfall';
 
 /** From package.json, filled in by Vite. */
 declare const __VERSION__: string;
+const NAME = 'Phasent web SDR';
 
 export function Shell(props: { app: App }) {
   const app = props.app;
@@ -26,10 +28,15 @@ export function Shell(props: { app: App }) {
     else app.setSettings(`${side}Open`, (v) => !v);
   }
 
+  let shortcuts!: HTMLDialogElement;
+  createEffect(() => {
+    document.title = app.running() ? `${formatHz(app.settings.dialHz)} ${MODE_NAMES[app.settings.mode]} – ${NAME}` : NAME;
+  });
+
   function key(e: KeyboardEvent): void {
     const t = e.target as HTMLElement;
     if (e.key === 'Escape' && narrow()) setDrawer(undefined);
-    if (e.ctrlKey || e.metaKey || e.altKey || t.closest('input, select, textarea')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || t.closest('input, select, textarea') || shortcuts.open) return;
     const { step, dialHz } = app.settings;
     const actions: Record<string, () => void> = {
       ArrowRight: () => app.tune(dialHz + step * (e.shiftKey ? 10 : 1)),
@@ -39,6 +46,7 @@ export function Shell(props: { app: App }) {
       '0': () => app.setView(0, app.rate()),
       b: () => app.addBookmark(''),
       f: app.nextPreset,
+      '?': () => shortcuts.showModal(),
       m: () => app.setMuted(!app.muted()),
       r: () => toggle('left'),
       v: () => toggle('right'),
@@ -60,16 +68,22 @@ export function Shell(props: { app: App }) {
   return (
     <div class="shell">
       <header class="bar">
-        <button class="toggle" aria-expanded={isOpen('left')} title="Key R" onClick={() => toggle('left')}>
-          Receiver
+        <button class="toggle" aria-expanded={isOpen('left')} title={`${isOpen('left') ? 'Hide' : 'Show'} the receiver panel (key R)`} onClick={() => toggle('left')}>
+          <Show when={isOpen('left')}><span aria-hidden="true">{'« '}</span></Show>Receiver<Show when={!isOpen('left')}><span aria-hidden="true">{' »'}</span></Show>
         </button>
         <Dial app={app} />
         <Show when={!narrow()} fallback={<BandAndMode app={app} />}>
           <div class="modes" role="radiogroup" aria-label="Mode">
             <For each={MODES}>
               {(m, k) => (
-                <button role="radio" aria-checked={app.settings.mode === m} title={`Key ${k() + 1}`} onClick={() => app.setMode(m)}>
+                <button role="radio" aria-checked={app.settings.mode === m} aria-label={MODE_NAMES[m]}
+                  aria-description={`${MODE_HELP[m].name}. ${MODE_HELP[m].use}. Key ${k() + 1}`} onClick={() => app.setMode(m)}>
                   {MODE_NAMES[m]}
+                  <span class="tip" aria-hidden="true">
+                    <b>{MODE_HELP[m].name}</b> <kbd>{k() + 1}</kbd>
+                    <br />
+                    {MODE_HELP[m].use}
+                  </span>
                 </button>
               )}
             </For>
@@ -99,8 +113,8 @@ export function Shell(props: { app: App }) {
             </div>
           )}
         </Show>
-        <button class="toggle" aria-expanded={isOpen('right')} title="Key V" onClick={() => toggle('right')}>
-          View
+        <button class="toggle" aria-expanded={isOpen('right')} title={`${isOpen('right') ? 'Hide' : 'Show'} the view panel (key V)`} onClick={() => toggle('right')}>
+          <Show when={!isOpen('right')}><span aria-hidden="true">{'« '}</span></Show>View<Show when={isOpen('right')}><span aria-hidden="true">{' »'}</span></Show>
         </button>
       </header>
       <Show when={isOpen('left')}>
@@ -142,7 +156,8 @@ export function Shell(props: { app: App }) {
       <Show when={isOpen('right')}>
         <ViewPanel app={app} />
       </Show>
-      <StatusBar app={app} />
+      <StatusBar app={app} onShortcuts={() => shortcuts.showModal()} />
+      <Shortcuts ref={(el) => (shortcuts = el)} />
     </div>
   );
 }
@@ -168,7 +183,7 @@ function BandAndMode(props: { app: App }) {
         <option value="" disabled hidden selected={!app.bandNow()}>Band</option>
         <For each={app.bands()}>{(b) => <option value={b.name} selected={app.bandNow()?.name === b.name}>{bandMhz(b)} MHz</option>}</For>
       </select>
-      <select aria-label="Mode" onChange={(e) => app.setMode(e.currentTarget.value as Mode)}>
+      <select aria-label="Mode" title={MODE_HELP[app.settings.mode].name} onChange={(e) => app.setMode(e.currentTarget.value as Mode)}>
         <For each={MODES}>{(m) => <option value={m} selected={app.settings.mode === m}>{MODE_NAMES[m]}</option>}</For>
       </select>
     </>
@@ -218,9 +233,10 @@ function Start(props: { app: App }) {
   return (
     <div class="start">
       <div class="logo" role="img" aria-label="Phasent logo" />
-      <Show when={narrow()}>
-        <Title />
-      </Show>
+      <h1 class="name">
+        {NAME} <small>by OH3HZB</small>
+        <span>Version {__VERSION__}</span>
+      </h1>
       <div class="section setup">
         <RadioSetup app={props.app} />
       </div>

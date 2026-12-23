@@ -14,7 +14,7 @@ A browser-based SDR receiver for the PhasentRX, which also works with other rece
 | W6 | Done: settings files, eleven themes with editor, bookmarks, band markers, I/Q and audio recording |
 | Other I/Q receivers | Done: any stereo audio input, tuned by hand or with `FA` CAT commands. Tested with simulated radios only |
 | W7 | Not started |
-| W8 | Offline install and licence notices done; accessibility review not started |
+| W8 | Offline install, licence notices and the phone layout done; accessibility review not started |
 | F1–F3 (firmware) | Not started. F1 blocks useful reception: half of the samples are missing |
 
 ## 1. Fix first: half of the I/Q stream is missing
@@ -157,7 +157,7 @@ Broadcast FM is out of scope: its roughly 200 kHz channel is wider than the rece
 - The spectrum trace above has averaging and peak hold. Bookmarks and band edges are drawn as overlays.
 - Handle a lost WebGL context by rebuilding the textures and continuing.
 
-Layout: the waterfall fills the window. A slim top bar has frequency, mode and S-meter; two collapsible side panels hold everything else: receiving on the left (filter, audio, noise, radio, bookmarks, recording), look and feel plus the app itself on the right (display, theme, settings file, diagnostics). The panels and the spectrum are resized by dragging their borders, and snap closed at the edge. A status row at the bottom shows the two radio links (IQ, CTRL), lost samples, audio dropouts and DSP load. Main functions have keyboard shortcuts.
+Layout: the spectrum and the waterfall fill the window, half each on a desktop. A slim top bar has frequency, mode and S-meter; two collapsible side panels hold everything else: receiving on the left (filter, audio, noise, radio, bookmarks, recording), look and feel plus the app itself on the right (display, theme, settings file, diagnostics). The panels and the spectrum are resized by dragging their borders, and snap closed at the edge. A status row at the bottom shows the two radio links (IQ, CTRL), lost samples, audio dropouts and DSP load. Main functions have keyboard shortcuts, listed with `?`. On phones and in narrow windows the panels open over the waterfall one at a time, and band and mode are drop-downs.
 
 ## 9. Settings, themes and recordings
 

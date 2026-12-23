@@ -2,14 +2,13 @@ import { createEffect, createSignal, onCleanup, onMount } from 'solid-js';
 import { MIN_SPAN, type App } from '../app';
 import { bandsIn } from '../settings/bands';
 import { waterfallMarks } from '../settings/themes';
-import { DEFAULTS, type Bookmark } from '../settings/settings';
+import type { Bookmark } from '../settings/settings';
 import { Stat } from '../shared/types';
 import { formatHz, tickStep } from './format';
 
 const EDGE_PX = 6;
-/** Reach of the border below the spectrum, and the least height it can have. */
+/** Reach of the border below the spectrum. */
 const BORDER_PX = 4;
-const TRACE_MIN = 40;
 /** The same reaches, and the least movement of a drag, for a mouse and for a finger. */
 const REACH = {
   mouse: { edge: EDGE_PX, border: BORDER_PX, slip: 3 },
@@ -264,11 +263,6 @@ export function Waterfall(props: { app: App }) {
     if (fingers.size < 2) pinch = undefined;
   }
 
-  /** Snaps to hidden when there is too little room for a useful spectrum. */
-  function resizeTrace(px: number): void {
-    app.setSettings('traceHeight', px < TRACE_MIN / 2 ? 0 : Math.round(Math.min(app.maxTrace(), Math.max(TRACE_MIN, px))));
-  }
-
   function down(e: PointerEvent): void {
     if (e.button !== 0 || !app.running()) return;
     overlay.setPointerCapture(e.pointerId);
@@ -308,7 +302,7 @@ export function Waterfall(props: { app: App }) {
       return;
     }
     if (drag.kind === 'border') {
-      if (e.clientY !== drag.y) resizeTrace(drag.trace + e.clientY - drag.y);
+      if (e.clientY !== drag.y) app.setTraceHeight(drag.trace + e.clientY - drag.y);
       return;
     }
     if (Math.abs(x - drag.x) > reach(e).slip) drag.moved = true;
@@ -378,7 +372,7 @@ export function Waterfall(props: { app: App }) {
           setHover(undefined);
           if (!drag) setOnBorder(false);
         }}
-        onDblClick={(e) => app.running() && isBorder(e) && app.setSettings('traceHeight', DEFAULTS.traceHeight)}
+        onDblClick={(e) => app.running() && isBorder(e) && app.setSettings('traceShare', null)}
         onWheel={wheel}
       />
     </div>

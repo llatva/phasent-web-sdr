@@ -69,6 +69,13 @@ for (const theme of ['Phasent', 'Retro color'])
       await page.screenshot({ path: `test-results/mobile-${theme}-${width}.png` });
       expect(await outside(page), 'receiving').toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      // The frequency stays between the panel buttons, and a phone on its side needs one row only.
+      const middle = async (name: string) => {
+        const b = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+        return b.y + b.height / 2;
+      };
+      expect(await middle('View')).toBeCloseTo(await middle('Receiver'), 0);
+      if (width > height) expect(await middle('Stop')).toBeCloseTo(await middle('Receiver'), 0);
       expect((await page.locator('.plot').boundingBox())!.height).toBeGreaterThan(plot);
     });
 
