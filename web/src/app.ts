@@ -4,13 +4,13 @@ import { createStore, reconcile, unwrap } from 'solid-js/store';
 import { Engine } from './engine';
 import { LO_OFFSET_HZ, PHASENT_USB, Radio, TUNING_RANGE, type RadioEvent } from './radio/serial';
 import { bandsIn, type Band } from './settings/bands';
-import { AGC_MS, BLANKER, filterPresets, load, MIN_WIDTH, EDGE_LIMIT, maxWidth, save, SQUELCH_OFF, type Bookmark, type RadioKind, type Settings, WINDOWS } from './settings/settings';
+import { AGC_MS, BLANKER, DATA_DECODERS, filterPresets, load, MIN_WIDTH, EDGE_LIMIT, maxWidth, SAM_KEEP, save, SQUELCH_OFF, type Bookmark, type DataDecoder, type RadioKind, type Settings, WINDOWS } from './settings/settings';
 import { applyTheme, findTheme, gradientTexture, isPredefined, rgb, type Theme } from './settings/themes';
-import { Stat, type CwEvent, type DspParams, type Mode, type RecordKind } from './shared/types';
+import { MAX_NOTCHES, Stat, type DspParams, type Mode, type RecordKind, type Signal, type TextEvent } from './shared/types';
 import { MODE_NAMES } from './ui/format';
 import { PHASENT_INPUT, type AudioInput } from './sources/audio-input';
 import { GENERATOR_CENTRE } from './sources/generator';
-import { centreFromName, readWavInfo } from './sources/wav';
+import { centreFromName, readWavInfo, startFromName } from './sources/wav';
 import { narrow } from './ui/narrow';
 
 /** Least height of the spectrum, and its height on a phone, in CSS pixels. */
@@ -33,8 +33,8 @@ export interface Recording {
 
 /** Closest zoom, in Hz across the display. */
 export const MIN_SPAN = 500;
-/** Characters of decoded Morse kept. */
-const CW_KEEP = 20_000;
+/** Characters of decoded text kept. */
+const TEXT_KEEP = 20_000;
 
 function createApp() {
   const [settings, setSettings] = createStore<Settings>(load());
@@ -69,11 +69,19 @@ function createApp() {
   let customPort: SerialPort | undefined;
   let lastFile: File | undefined;
 
-  const [cwText, setCwText] = createSignal('');
+  const [text, setText] = createSignal('');
+  /** The digital decoder holds a signal. */
+  const [locked, setLocked] = createSignal(false);
+  /** Frequency under the pointer, while it is over the spectrum or the waterfall. */
+  const [pointer, setPointer] = createSignal<number>();
+  /** The next click places a notch. */
+  const [placing, setPlacing] = createSignal(false);
+  /** Carrier measured for the frequency correction, and the stream's centre at that time. */
+  const [calibration, setCalibration] = createSignal<{ hz: number; centre: number }>();
   const [cwWpm, setCwWpm] = createSignal(0);
 
   const engine = new Engine({
-    onCw: (e) => onCw(e),
+    onText: (e) => onText(e),
     onError: (text) => {
       setMessage(text);
       if (/disconnected|no longer connected|changed its sample rate/.test(text)) void stop();
@@ -96,16 +104,19 @@ function createApp() {
 
   engine.stats[Stat.CentreHz] = centre();
 
-  /** Dial frequency of the last decoded text. */
-  let cwDial = 0;
-  function onCw(e: CwEvent): void {
+  /** Dial frequency and mode of the last decoded text. */
+  let last = { dial: 0, mode: '' };
+  function onText(e: TextEvent): void {
     setCwWpm(e.wpm);
+    setLocked(e.locked);
     if (!e.text) return;
     // Another station starts a new line.
-    const moved = Math.abs(settings.dialHz - cwDial) > 100;
-    cwDial = settings.dialHz;
-    setCwText((old) => (old && moved && !old.endsWith('\n') ? `${old}\n` : old).concat(e.text).slice(-CW_KEEP));
+    const moved = Math.abs(settings.dialHz - last.dial) > 100 || settings.mode !== last.mode;
+    last = { dial: settings.dialHz, mode: settings.mode };
+    setText((old) => (old && moved && !old.endsWith('\n') ? `${old}\n` : old).concat(e.text).slice(-TEXT_KEEP));
   }
+  /** What is being decoded into text, if anything. */
+  const decoding = () => (settings.mode === 'cw' && settings.cwDecode ? 'Morse' : settings.mode === 'data' && settings.dataDecoder !== 'off' ? DATA_DECODERS[settings.dataDecoder].name.split(' ')[0] : undefined);
 
   const rate = () => running()?.rate ?? 93_750;
   const theme = () => findTheme(settings.theme, settings.customThemes);
@@ -136,6 +147,11 @@ function createApp() {
   });
   const filterDesign = () => ({ ...shape(), rate: rate(), mode: settings.mode, width: filter().hi - filter().lo });
 
+  const digi = () => {
+    const { kind, baud, shift } = DATA_DECODERS[settings.dataDecoder];
+    return { kind: kind === 2 && settings.dataReverse ? 3 : kind, baud, shift };
+  };
+
   const params = (): DspParams => ({
     offset: settings.dialHz - centre(),
     mode: settings.mode,
@@ -154,6 +170,8 @@ function createApp() {
     reductionDb: settings.reductionDb,
     notch: settings.notch,
     cwDecode: settings.cwDecode,
+    digi: digi(),
+    notches: settings.notches.map((n) => ({ offset: n.hz - centre(), width: n.width })),
     shape: shape(),
     scope: settings.scopeOpen
       ? { baud: settings.scopeBaud, order: settings.scopeSignal === 'fm' ? 0 : settings.scopeCarrier, fsk: settings.scopeSignal === 'fm' }
@@ -198,6 +216,70 @@ function createApp() {
     }
     setSettings('dialHz', Math.max(0, hz));
   }
+
+  /** Widest silence inside one signal, by what the mode expects. */
+  const gap = () => {
+    const { mode } = settings;
+    // The voice leaves holes between its tones, and AM has a wide one on both sides of the carrier.
+    return mode === 'data' ? digi().shift + 60 : mode === 'cw' ? 60 : sideband() ? 400 : 1000;
+  };
+  const findSignal = (hz: number, reach: number) => engine.find(hz, Math.max(20, reach), gap());
+  const sideband = () => settings.mode === 'usb' || settings.mode === 'lsb';
+  /** Where the dial belongs for a signal: on its carrier, or in the middle of one that has none. */
+  const dialFor = (s: Signal) => (settings.mode === 'data' || settings.mode === 'nfm' ? (s.lo + s.hi) / 2 : s.hz);
+
+  /** Tunes to a signal up to `reach` away, or to the nearest step if there is none. */
+  async function tuneNear(hz: number, reach: number): Promise<void> {
+    // Single sideband has no carrier to go to.
+    const s = settings.snap && !sideband() ? await findSignal(hz, reach) : undefined;
+    tune(s ? dialFor(s) : Math.round(hz / settings.step) * settings.step);
+  }
+
+  /** Puts the dial exactly on the signal in the passband. */
+  async function zeroBeat(): Promise<void> {
+    if (!running()) return;
+    if (sideband()) return void setMessage('Zero beat needs a carrier or a definite middle, so it works in every mode except USB and LSB.');
+    const { lo, hi } = filter();
+    const s = await findSignal(settings.dialHz + (lo + hi) / 2, (hi - lo) / 2);
+    if (s) tune(dialFor(s));
+    setMessage(s ? '' : 'There is no clear signal in the passband.');
+  }
+
+  /** Measures the carrier nearest to the dial, to compare it with its true frequency. */
+  async function measureCarrier(): Promise<void> {
+    const { lo, hi } = filter();
+    const s = await findSignal(settings.dialHz, Math.min(1000, Math.max(-lo, hi)));
+    setCalibration(s && { hz: s.hz, centre: centre() });
+    setMessage(s ? '' : 'There is no clear carrier near the dial. Tune to a station whose frequency you know.');
+  }
+
+  /** Sets the correction so that the measured carrier shows at `hz`. */
+  function calibrate(hz: number): void {
+    const c = calibration();
+    setCalibration(undefined);
+    if (!c) return;
+    if (c.centre !== centre()) return void setMessage('The radio was tuned meanwhile. Measure the carrier again.');
+    const ppm = ((c.centre + hz - c.hz) / (c.centre / corrected(1)) - 1) * 1e6;
+    if (!(Math.abs(ppm) <= 500)) return void setMessage('That is more than 500 millionths away, so it is probably another station.');
+    const dial = settings.dialHz + hz - c.hz;
+    batch(() => {
+      setCorrection(Math.round(ppm * 100) / 100);
+      tune(dial);
+    });
+    setMessage('');
+  }
+
+  /** Adds a notch on the signal near a frequency, or removes the one that is there. */
+  async function toggleNotch(hz: number, reach: number): Promise<void> {
+    setPlacing(false);
+    const near = settings.notches.findIndex((n) => Math.abs(n.hz - hz) <= Math.max(reach, n.width / 2));
+    if (near >= 0) return removeNotch(near);
+    if (settings.notches.length >= MAX_NOTCHES) return void setMessage(`There can be ${MAX_NOTCHES} notches at most.`);
+    // A whistle is narrow, whatever the mode is.
+    const s = await engine.find(hz, Math.max(20, reach), 0);
+    setSettings('notches', (all) => [...all, { hz: s?.hz ?? hz, width: 50 }]);
+  }
+  const removeNotch = (k: number) => setSettings('notches', (all) => all.filter((_, j) => j !== k));
 
   /** Moves the hardware oscillator so that `hz` is on the radio's dial. */
   function retune(hz = settings.dialHz): void {
@@ -336,6 +418,7 @@ function createApp() {
       async () => {
         const info = await readWavInfo(file);
         hz = info.centreHz ?? hz;
+        info.startMs ??= startFromName(file.name);
         return engine.startFile(file, info, settings.swapIq, settings.outputDevice);
       },
       () => hz,
@@ -489,13 +572,35 @@ function createApp() {
     });
   }
 
+  function setDecoder(d: DataDecoder): void {
+    const half = DATA_DECODERS[d].width / 2;
+    batch(() => {
+      setSettings('dataDecoder', d);
+      if (d !== 'off') setSettings('filters', 'data', { lo: -half, hi: half });
+    });
+  }
+
+  /** Which side of the carrier synchronous AM listens to. */
+  const samSide = () => {
+    const { lo, hi } = settings.filters.sam;
+    return lo === -SAM_KEEP && hi > SAM_KEEP ? 'upper' : hi === SAM_KEEP && lo < -SAM_KEEP ? 'lower' : 'both';
+  };
+  type SamSide = ReturnType<typeof samSide>;
+  const onSide = (width: number, side: SamSide) => ({ lo: side === 'upper' ? -SAM_KEEP : -width, hi: side === 'lower' ? SAM_KEEP : width });
+  function setSamSide(side: SamSide): void {
+    const { lo, hi } = settings.filters.sam;
+    setSettings('filters', 'sam', onSide(Math.max(-lo, hi, 2 * SAM_KEEP), side));
+  }
+  /** Filter widths for the mode, on the chosen side in synchronous AM. */
+  const presets = () => filterPresets(settings.mode).map((p) => (settings.mode === 'sam' ? { name: p.name, ...onSide(p.hi, samSide()) } : p));
+
   function applyPreset(p: { lo: number; hi: number }): void {
     setSettings('filters', settings.mode, { lo: p.lo, hi: p.hi });
   }
 
   /** The next wider preset, then the narrowest again. */
   function nextPreset(): void {
-    const all = filterPresets(settings.mode);
+    const all = presets();
     const width = filter().hi - filter().lo;
     applyPreset(all.find((p) => p.hi - p.lo > width) ?? all[0]);
   }
@@ -577,10 +682,10 @@ function createApp() {
   addEventListener('beforeunload', (e) => recording() && e.preventDefault());
 
   return {
-    settings, setSettings, running, busy, message, setMessage, radioOn, radioHeard, cwText, cwWpm, clearCwText: () => setCwText(''), muted, setMuted, centre, view, setView, zoom, engine,
+    settings, setSettings, running, busy, message, setMessage, radioOn, radioHeard, text, cwWpm, locked, decoding, clearText: () => setText(''), muted, setMuted, centre, view, setView, zoom, engine,
     recording, recorded, folder, chooseFolder, record, stopRecording: () => engine.stopRecording(),
     addBookmark, recall, removeBookmark, renameBookmark, theme, addTheme, editTheme, removeTheme, scaleHeight, setPlotHeight, maxTrace, sharedHeight, traceHeight, setTraceHeight,
-    rate, filter, filterDesign, tune, retune, setMode, setFilter, applyPreset, nextPreset, bands, bandNow, goBand, setCorrection, setAutoBalance, setGain, setSwap, replaceSettings, setRadioKind, setCustom, setCustomCentre, setCustomOffset, choosePort, custom, fixed, demo, openFile, connect, connectBulk, stop,
+    rate, filter, filterDesign, tune, tuneNear, zeroBeat, findSignal, pointer, setPointer, placing, setPlacing, toggleNotch, removeNotch, calibration, setCalibration, measureCarrier, calibrate, setDecoder, samSide, setSamSide, presets, retune, setMode, setFilter, applyPreset, nextPreset, bands, bandNow, goBand, setCorrection, setAutoBalance, setGain, setSwap, replaceSettings, setRadioKind, setCustom, setCustomCentre, setCustomOffset, choosePort, custom, fixed, demo, openFile, connect, connectBulk, stop,
     /** Tells the app what the dial shows when there is no serial link. */
     setRadioDial: (hz: number) => batch(() => { setCentre(radioCentre(hz)); setSettings('dialHz', hz); }),
   };

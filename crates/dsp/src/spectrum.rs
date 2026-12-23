@@ -11,6 +11,22 @@ use std::sync::Arc;
 pub const LEVEL_MIN: f32 = -160.0;
 pub const LEVEL_STEP: f32 = 0.625;
 
+/// Noise bandwidth of the Blackman-Harris window in bins.
+const ENBW: f64 = 2.0044;
+
+/// A signal in the spectrum: position of the strongest point and of the edges
+/// that hold 99 % of the power, in bins.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Found {
+    pub peak: f64,
+    pub lo: f64,
+    pub hi: f64,
+    /// Power of the whole signal in dBFS.
+    pub level: f64,
+    /// Power of the noise in one bin, in dBFS.
+    pub noise: f64,
+}
+
 pub struct Spectrum {
     n: usize,
     fft: Arc<dyn Fft<f32>>,
@@ -22,6 +38,9 @@ pub struct Spectrum {
     db: Vec<f32>,
     avg: Vec<f32>,
     peak: Vec<f32>,
+    /// Mean power of about the last second, for measuring.
+    mean: Vec<f32>,
+    rows: u32,
     levels: Vec<u8>,
     columns: Vec<f32>,
     fresh: bool,
@@ -59,6 +78,8 @@ impl Spectrum {
             db: vec![LEVEL_MIN; n],
             avg: vec![LEVEL_MIN; n],
             peak: vec![LEVEL_MIN; n],
+            mean: vec![0.0; n],
+            rows: 0,
             levels: vec![0; 2 * n],
             columns: vec![0.0; 2 * 8192],
             fresh: true,
@@ -76,16 +97,21 @@ impl Spectrum {
 
     /// Computes a row from the newest N samples. `avg` is the weight of the
     /// new row in the trace; `decay` is the peak-hold fall in dB per row.
-    pub fn compute(&mut self, avg: f32, decay: f32) {
+    /// `mean` is its weight in the average for `find`.
+    pub fn compute(&mut self, avg: f32, decay: f32, mean: f32) {
         let n = self.n;
         for k in 0..n {
             self.buf[k] = self.ring[(self.pos + k) & (n - 1)] * self.window[k];
         }
         self.fft.process_with_scratch(&mut self.buf, &mut self.scratch);
         let a = if self.fresh { 1.0 } else { avg };
+        self.rows += 1;
+        let m = mean.max(1.0 / self.rows as f32);
         for k in 0..n {
             // Negative frequencies first.
-            let v = db10(self.buf[(k + n / 2) & (n - 1)].norm_sqr() + 1e-17);
+            let p = self.buf[(k + n / 2) & (n - 1)].norm_sqr();
+            self.mean[k] += m * (p - self.mean[k]);
+            let v = db10(p + 1e-17);
             self.db[k] = v;
             self.avg[k] += a * (v - self.avg[k]);
             self.peak[k] = if self.fresh { v } else { (self.peak[k] - decay).max(self.avg[k]) };
@@ -105,6 +131,79 @@ impl Spectrum {
 
     pub fn reset_trace(&mut self) {
         self.fresh = true;
+        self.reset_mean();
+    }
+
+    /// Starts the average for `find` again, for example after retuning.
+    pub fn reset_mean(&mut self) {
+        self.rows = 0;
+    }
+
+    /// Finds the signal nearest to `at` and measures it. Everything is in bins
+    /// from the lower edge of the band; bin k is centred on k.
+    ///
+    /// Looks up to `reach` away. `gap` is the widest silence inside one signal,
+    /// such as that between the tones of RTTY. `far` limits how much of the
+    /// band is examined.
+    pub fn find(&self, at: f64, reach: f64, gap: f64, far: f64) -> Option<Found> {
+        let last = self.n as f64 - 1.0;
+        let clamp = |v: f64| v.clamp(0.0, last) as usize;
+        let (a, b) = (clamp((at - far).floor()), clamp((at + far).ceil()));
+        if self.rows == 0 || b - a < 16 {
+            return None;
+        }
+        // Noise: the mean of everything that does not stand out from the median.
+        let mut all = self.mean[a..=b].to_vec();
+        let half = all.len() / 2;
+        let limit = 6.0 * *all.select_nth_unstable_by(half, f32::total_cmp).1;
+        let (sum, count) = all.iter().filter(|p| **p <= limit).fold((0.0, 0), |(s, c), p| (s + *p as f64, c + 1));
+        let noise = (sum / count as f64).max(1e-17);
+
+        // Of everything clearly above the noise, the strongest, but distance counts:
+        // a click on a weak signal should not end up on a strong neighbour.
+        let score = |k: usize| {
+            let far = (k as f64 - at) / reach.max(1.0);
+            10.0 * (self.mean[k] as f64 / noise).log10() - 40.0 * far * far
+        };
+        let best = (clamp((at - reach).ceil())..=clamp((at + reach).floor())).filter(|k| self.mean[*k] as f64 > 10.0 * noise).max_by(|x, y| score(*x).total_cmp(&score(*y)))?;
+        // Up the slope, in case the top is just beyond the reach.
+        let mut top = best;
+        while top + 1 < self.n && self.mean[top + 1] > self.mean[top] { top += 1 }
+        while top > 0 && self.mean[top - 1] > self.mean[top] { top -= 1 }
+        // The window's main lobe is close to a parabola in dB.
+        let db = |k: usize| 10.0 * (self.mean[k] as f64 + 1e-30).log10();
+        let peak = if top == 0 || top + 1 == self.n { top as f64 } else {
+            let (l, c, r) = (db(top - 1), db(top), db(top + 1));
+            top as f64 + (0.5 * (l - r) / (l - 2.0 * c + r)).clamp(-0.5, 0.5)
+        };
+
+        let edge = |up: bool| {
+            let (mut k, mut end, mut quiet) = (top, top, 0.0);
+            while quiet <= gap && if up { k < b } else { k > a } {
+                k = if up { k + 1 } else { k - 1 };
+                if self.mean[k] as f64 > 5.0 * noise { (end, quiet) = (k, 0.0) } else { quiet += 1.0 }
+            }
+            end
+        };
+        let (from, to) = (edge(false), edge(true));
+        let part = |k: usize| (self.mean[k] as f64 - noise).max(0.0);
+        let total: f64 = (from..=to).map(part).sum();
+        // 99 % of the power, without the skirts of the window.
+        let within = |bins: &mut dyn Iterator<Item = usize>| {
+            let mut sum = 0.0;
+            for k in bins {
+                let p = part(k);
+                if sum + p > 0.005 * total {
+                    return (k as f64, (0.005 * total - sum) / p);
+                }
+                sum += p;
+            }
+            (top as f64, 0.5)
+        };
+        let (lo, x) = within(&mut (from..=to));
+        let (hi, y) = within(&mut (from..=to).rev());
+        // Power sums count the window's noise bandwidth of two bins.
+        Some(Found { peak, lo: lo - 0.5 + x, hi: hi + 0.5 - y, level: 10.0 * (total / ENBW).log10(), noise: 10.0 * (noise / ENBW).log10() })
     }
 
     pub fn levels(&self) -> &[u8] {
@@ -186,7 +285,7 @@ mod tests {
         let n = 4096;
         let mut s = Spectrum::new(n);
         s.feed(&tone(n, 300.0, 0.1), 1.0, 0.0);
-        s.compute(1.0, 0.0);
+        s.compute(1.0, 0.0, 1.0);
         let k = n / 2 + 300; // positive frequencies are on the right
         assert!((s.db[k] + 20.0).abs() < 0.05, "{}", s.db[k]);
         assert!(s.db.iter().enumerate().all(|(j, &v)| j.abs_diff(k) < 5 || v < -105.0));
@@ -198,5 +297,54 @@ mod tests {
             len /= 2;
         }
         assert!(s.columns(0.0, 1.0, 100).chunks(2).any(|c| (c[0] + 20.0).abs() < 0.1));
+    }
+
+    #[test]
+    fn finds_and_measures_signals() {
+        let n = 8192;
+        let mut s = Spectrum::new(n);
+        let mut seed = 5u32;
+        let mut noise = || (0..12).map(|_| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) as f32 / (1 << 24) as f32
+        }).sum::<f32>() - 6.0;
+        // Bins from the centre and amplitudes: a tone, a weaker one near it,
+        // and two tones 15 bins apart that belong together.
+        let tones = [(300.3, 0.01), (330.0, 0.002), (-1000.0, 0.003), (-985.0, 0.003)];
+        for row in 0..20 {
+            let from = row * n / 4;
+            let block: Vec<f32> = (from..from + n / 4).flat_map(|k| {
+                let (mut i, mut q) = (1e-3 * noise(), 1e-3 * noise());
+                for (bin, a) in tones {
+                    let p = std::f64::consts::TAU * bin * k as f64 / n as f64;
+                    i += (a * p.cos()) as f32;
+                    q += (a * p.sin()) as f32;
+                }
+                [i, q]
+            }).collect();
+            s.feed(&block, 1.0, 0.0);
+            // The first row needs a full window.
+            if row >= 3 {
+                s.compute(0.3, 0.0, 0.05);
+            }
+        }
+        let c = n as f64 / 2.0;
+        let one = s.find(c + 310.0, 20.0, 4.0, 800.0).unwrap();
+        assert!((one.peak - c - 300.3).abs() < 0.05, "{one:?}");
+        assert!((one.level + 40.0).abs() < 0.3 && one.hi - one.lo < 5.0, "{one:?}");
+        // Noise of variance 2e-6, shared by all bins.
+        assert!((one.noise - 10.0 * (2e-6 / n as f64).log10()).abs() < 0.7, "{one:?}");
+        // The nearer one wins although it is weaker.
+        let near = s.find(c + 329.0, 35.0, 4.0, 800.0).unwrap();
+        assert!((near.peak - c - 330.0).abs() < 0.2, "{near:?}");
+        // Together or apart, depending on the gap.
+        let pair = s.find(c - 990.0, 20.0, 16.0, 800.0).unwrap();
+        assert!(((pair.lo + pair.hi) / 2.0 - c + 992.5).abs() < 1.0 && (pair.level + 47.4).abs() < 0.5, "{pair:?}");
+        let single = s.find(c - 990.0, 20.0, 3.0, 800.0).unwrap();
+        assert!(single.hi - single.lo < 6.0 && (single.peak - c + 985.0).abs() < 0.2, "{single:?}");
+        assert_eq!(s.find(c + 2000.0, 50.0, 4.0, 800.0), None);
+        // At the edge of the band nothing is out of range.
+        s.find(0.0, 50.0, 4.0, 800.0);
+        s.find(n as f64 + 5.0, 50.0, 4.0, 800.0);
     }
 }

@@ -1,6 +1,6 @@
 import { DEFAULT_ORBIT, PITCH } from '../render/camera';
 import type { Region } from './bands';
-import type { Mode } from '../shared/types';
+import { MAX_NOTCHES, type Mode } from '../shared/types';
 import { isPredefined, isTheme, type CustomThemes, type ThemeId } from './themes';
 
 export const SETTINGS_VERSION = 1;
@@ -38,6 +38,27 @@ export const BAUD = {
   common: [[31.25, 'PSK31'], [45.45, 'RTTY'], [50, 'RTTY, weather'], [62.5, 'PSK63'], [125, 'PSK125'], [300, 'HF packet'], [500, ''], [1200, 'VHF packet'], [2400, 'HF modems']],
 } as const;
 
+/** Decoders of data mode. `kind` as in `rx_set_digi`; `width` is a suitable passband. */
+export const DATA_DECODERS = {
+  psk31: { name: 'PSK31', kind: 1, baud: 31.25, shift: 0, width: 200 },
+  psk63: { name: 'PSK63', kind: 1, baud: 62.5, shift: 0, width: 200 },
+  rtty45: { name: 'RTTY 45, shift 170', kind: 2, baud: 45.45, shift: 170, width: 400 },
+  rtty50: { name: 'RTTY 50, shift 450', kind: 2, baud: 50, shift: 450, width: 700 },
+  off: { name: 'Off', kind: 0, baud: 1, shift: 0, width: 400 },
+} as const;
+export type DataDecoder = keyof typeof DATA_DECODERS;
+
+/** A notch set by hand, at a fixed radio frequency. */
+export interface ManualNotch {
+  hz: number;
+  /** Hz between the points 3 dB down. */
+  width: number;
+}
+export const NOTCH_WIDTHS = [20, 50, 100, 200, 400] as const;
+
+/** What one-sided synchronous AM keeps beyond the carrier, which it needs for locking. */
+export const SAM_KEEP = 100;
+
 export interface Bookmark {
   id: string;
   name: string;
@@ -60,6 +81,11 @@ export interface Settings {
   filterTransition: number;
   cwPitch: number;
   cwDecode: boolean;
+  dataDecoder: DataDecoder;
+  /** RTTY with mark and space exchanged. */
+  dataReverse: boolean;
+  /** Tune a click to the signal itself where the mode has a definite centre. */
+  snap: boolean;
   agc: AgcSpeed;
   manualGainDb: number;
   volume: number;
@@ -79,6 +105,7 @@ export interface Settings {
   /** Noise reduction in dB; 0 is off. */
   reductionDb: number;
   notch: boolean;
+  notches: ManualNotch[];
   outputDevice: string;
   gainDb: number;
   radio: RadioKind;
@@ -99,7 +126,13 @@ export interface Settings {
   view3d: boolean;
   orbitYaw: number;
   orbitPitch: number;
+  /** Short guide to the controls, shown in the 3D view until it is closed. */
+  hint3d: boolean;
   scopeOpen: boolean;
+  /** Times beside the waterfall. */
+  timeScale: boolean;
+  /** Measure the signal under a resting pointer. */
+  measure: boolean;
   scopeView: ScopeView;
   scopeBaud: number;
   scopeCarrier: CarrierOrder;
@@ -155,12 +188,16 @@ export const DEFAULTS: Settings = {
     am: { lo: -4500, hi: 4500 },
     sam: { lo: -4500, hi: 4500 },
     nfm: { lo: -6000, hi: 6000 },
+    data: { lo: -100, hi: 100 },
   },
   filterWindow: 'kaiser',
   filterStopDb: 80,
   filterTransition: 0,
   cwPitch: 700,
   cwDecode: true,
+  dataDecoder: 'psk31',
+  dataReverse: false,
+  snap: true,
   agc: 'medium',
   manualGainDb: 40,
   volume: 0.5,
@@ -175,6 +212,7 @@ export const DEFAULTS: Settings = {
   blanker: 'off',
   reductionDb: 0,
   notch: false,
+  notches: [],
   outputDevice: '',
   gainDb: 0,
   radio: 'phasent',
@@ -189,7 +227,10 @@ export const DEFAULTS: Settings = {
   view3d: false,
   orbitYaw: DEFAULT_ORBIT.yaw,
   orbitPitch: DEFAULT_ORBIT.pitch,
+  hint3d: true,
   scopeOpen: false,
+  timeScale: true,
+  measure: true,
   scopeView: 'constellation',
   scopeBaud: 31.25,
   scopeCarrier: 2,
@@ -220,7 +261,7 @@ const oneOf = <T>(list: readonly T[]): Check<T> => (v): v is T => list.includes(
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Widest passband edge each mode's sample rate allows. */
-export const EDGE_LIMIT: Record<Mode, number> = { usb: 6000, lsb: 6000, cw: 1000, am: 7500, sam: 7500, nfm: 7500 };
+export const EDGE_LIMIT: Record<Mode, number> = { usb: 6000, lsb: 6000, cw: 1000, am: 7500, sam: 7500, nfm: 7500, data: 1000 };
 /** Widths to choose with one click. One of each mode's is the default. */
 export function filterPresets(mode: Mode): { name: string; lo: number; hi: number }[] {
   const around = (hz: number, name: string) => ({ name, lo: -hz / 2, hi: hz / 2 });
@@ -232,6 +273,8 @@ export function filterPresets(mode: Mode): { name: string; lo: number; hi: numbe
     }
     case 'cw':
       return [around(100, '100'), around(250, '250'), around(500, '500')];
+    case 'data':
+      return [around(200, '200'), around(400, '400'), around(700, '700')];
     case 'nfm':
       return [around(8000, '8k'), around(12_000, '12k'), around(15_000, '15k')];
     default:
@@ -281,6 +324,9 @@ const CHECKS: { [K in keyof Settings]: Check<Settings[K]> } = {
   filterTransition: (v): v is number => v === 0 || num(TRANSITION.min, TRANSITION.max)(v),
   cwPitch: num(300, 1200),
   cwDecode: bool,
+  dataDecoder: oneOf(Object.keys(DATA_DECODERS) as DataDecoder[]),
+  dataReverse: bool,
+  snap: bool,
   agc: oneOf(Object.keys(AGC_MS) as AgcSpeed[]),
   manualGainDb: num(0, 100),
   volume: num(0, 1),
@@ -296,6 +342,7 @@ const CHECKS: { [K in keyof Settings]: Check<Settings[K]> } = {
   blanker: oneOf(Object.keys(BLANKER) as BlankerLevel[]),
   reductionDb: num(0, 30),
   notch: bool,
+  notches: (v): v is ManualNotch[] => Array.isArray(v) && v.length <= MAX_NOTCHES && v.every((n) => isObject(n) && num(0, 2e9)(n.hz) && oneOf(NOTCH_WIDTHS as readonly number[])(n.width as number)),
   outputDevice: (v): v is string => typeof v === 'string' && v.length < 200,
   gainDb: num(0, 24),
   radio: oneOf(['phasent', 'custom'] as const),
@@ -310,7 +357,10 @@ const CHECKS: { [K in keyof Settings]: Check<Settings[K]> } = {
   view3d: bool,
   orbitYaw: num(-180, 180),
   orbitPitch: num(PITCH.min, PITCH.max),
+  hint3d: bool,
   scopeOpen: bool,
+  timeScale: bool,
+  measure: bool,
   scopeView: oneOf(SCOPE_VIEWS),
   scopeBaud: num(BAUD.min, BAUD.max),
   scopeCarrier: oneOf([0, 2, 4, 8] as const),
@@ -340,6 +390,8 @@ function check(raw: Record<string, unknown>): { settings: Settings; problems: st
   const problems: string[] = [];
   // Before the panel was split in two, one setting covered both.
   if (raw.panelOpen === false) raw = { leftOpen: false, rightOpen: false, ...raw };
+  // Modes added later take their default filter.
+  if (isObject(raw.filters)) raw = { ...raw, filters: { ...DEFAULTS.filters, ...raw.filters } };
   // It was a height in pixels before; only hiding the spectrum carries over.
   if (raw.traceHeight === 0) raw = { traceShare: 0, ...raw };
   for (const [key, valid] of Object.entries(CHECKS)) {

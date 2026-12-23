@@ -1,6 +1,6 @@
 import { instantiateDsp, type DspExports } from '../shared/dsp-module';
 import { RingReader, RingWriter } from '../shared/ring';
-import { MODES, SCOPE_ROW, Stat, type CwEvent, type DspMessage, type DspParams } from '../shared/types';
+import { MAX_NOTCHES, MODES, SCOPE_ROW, Stat, type DspMessage, type DspParams, type TextEvent } from '../shared/types';
 
 /** Frames per DSP call: about 5 ms at 93.75 kHz. */
 const BLOCK = 512;
@@ -18,6 +18,9 @@ function apply(d: DspExports, p: DspParams): void {
   d.rx_set_offset(p.offset);
   d.rx_set_scope(p.scope ? 1 : 0, p.scope?.baud ?? 1, p.scope?.order ?? 0, p.scope?.fsk ? 1 : 0);
   d.rx_set_cw_decoder(p.cwDecode ? 1 : 0);
+  d.rx_set_digi(p.digi.kind, p.digi.baud, p.digi.shift);
+  new Float64Array(d.memory.buffer, d.rx_notches_ptr(), 2 * MAX_NOTCHES).set(p.notches.flatMap((n) => [n.offset, n.width]));
+  d.rx_set_notches(p.notches.length);
   d.rx_set_agc(p.agcMs, p.manualDb);
   d.rx_set_volume(p.volume);
   d.rx_set_squelch(p.squelchDbfs);
@@ -64,16 +67,18 @@ self.onmessage = async (ev: MessageEvent<DspMessage>) => {
     rows = new Float32Array(d.memory.buffer, d.rx_scope_ptr(), BLOCK * SCOPE_ROW);
   };
   let wpm = 0;
+  let locked = false;
   const decoder = new TextDecoder();
-  const reportCw = () => {
-    const n = d.rx_cw_text();
+  const reportText = () => {
+    const n = d.rx_text();
     const now = Math.round(d.rx_cw_wpm());
-    if (!n && now === wpm) return;
-    wpm = now;
-    const text = decoder.decode(new Uint8Array(d.memory.buffer, d.rx_cw_text_ptr(), n));
-    self.postMessage({ text, wpm } satisfies CwEvent);
+    const held = (d.rx_flags() & 4) !== 0;
+    if (!n && now === wpm && held === locked) return;
+    [wpm, locked] = [now, held];
+    const text = decoder.decode(new Uint8Array(d.memory.buffer, d.rx_text_ptr(), n));
+    self.postMessage({ text, wpm, locked } satisfies TextEvent);
   };
-  self.postMessage({ text: '', wpm } satisfies CwEvent);
+  self.postMessage({ text: '', wpm, locked } satisfies TextEvent);
 
   while (mine === generation) {
     if (iq.available() < BLOCK) {
@@ -85,7 +90,7 @@ self.onmessage = async (ev: MessageEvent<DspMessage>) => {
     iq.read(input, BLOCK);
     const n = d.rx_process(BLOCK);
     const seen = d.rx_scope();
-    views(); // So may the Morse decoder.
+    views(); // So may the text decoders.
     audio.write(output, n);
     if (seen) scope.write(rows, seen);
 
@@ -97,7 +102,7 @@ self.onmessage = async (ev: MessageEvent<DspMessage>) => {
     drift = Math.max(-0.002, Math.min(0.002, drift + (error * 6.7e-5 * BLOCK) / m.rate));
     const trim = 1 + error * 0.004 + drift;
     d.rx_set_trim(trim);
-    reportCw();
+    reportText();
 
     const t1 = performance.now();
     busy += t1 - t0;

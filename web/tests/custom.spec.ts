@@ -146,3 +146,39 @@ test('a radio with CAT is tuned and followed', async ({ page }) => {
   // Nothing meant for the PhasentRX only.
   expect(await page.evaluate(() => rig.log.every((l) => /^FA(\d{11})?$/.test(l)))).toBe(true);
 });
+
+test('the correction is calibrated from a known carrier', async ({ page }) => {
+  await custom(page);
+  await setup(page).getByRole('textbox', { name: 'Centre' }).fill('7055');
+  await setup(page).getByRole('textbox', { name: 'Centre' }).press('Enter');
+  const button = page.getByRole('button', { name: 'Calibrate to a carrier…' });
+  await page.evaluate(() => phasent.setSettings('openSections', (list) => [...list, 'Radio' as const]));
+  await expect(button).toBeDisabled();
+  await page.getByRole('button', { name: 'Connect radio' }).click();
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  // The carrier shows at 7060.000 kHz. Say that it is really at 7060.1.
+  await page.evaluate(() => (phasent.setMode('cw'), phasent.tune(7_060_030)));
+  await page.waitForTimeout(2500);
+  await button.click();
+  const form = page.getByRole('form', { name: 'Calibration' });
+  await expect(form).toContainText(/carrier shows at 70(60\.000|59\.999)\d kHz/);
+  const field = form.getByRole('textbox', { name: 'True frequency in kHz' });
+  await expect(field).toHaveValue('7060');
+  await field.fill('7060.1');
+  await page.screenshot({ path: 'test-results/calibration.png' });
+  await field.press('Enter');
+  await expect(form).toHaveCount(0);
+  // 100 Hz in 7.055 MHz; the dial stays on the signal.
+  const { ppm, dial, centre } = await page.evaluate(() => ({ ppm: phasent.settings.correctionPpm, dial: phasent.settings.dialHz, centre: phasent.centre() }));
+  expect(ppm).toBeCloseTo(100 / 7.055, 1);
+  expect(centre).toBeCloseTo(7_055_100, 0);
+  expect(Math.abs(dial - 7_060_130)).toBeLessThan(2);
+  // Again: now it is right.
+  await page.waitForTimeout(2500);
+  await button.click();
+  await expect(form).toContainText(/carrier shows at 7060\.(100|099)\d kHz/);
+  await field.fill('7500');
+  await field.press('Enter');
+  await expect(page.getByText('probably another station')).toBeVisible();
+  expect(await page.evaluate(() => phasent.settings.correctionPpm)).toBe(ppm);
+});

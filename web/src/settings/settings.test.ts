@@ -31,6 +31,19 @@ describe('settings file', () => {
     expect(fromJson(JSON.stringify(file)).peakHold).toBe(DEFAULTS.peakHold);
   });
 
+  it('gives older files the filter of modes added later', () => {
+    const file = JSON.parse(toJson(changed));
+    delete file.settings.filters.data;
+    file.settings.filters.cw = { lo: -100, hi: 100 };
+    expect(fromJson(JSON.stringify(file)).filters).toEqual({ ...DEFAULTS.filters, cw: { lo: -100, hi: 100 } });
+  });
+
+  it('checks the notches', () => {
+    const notches = [{ hz: 14_100_123.4, width: 50 }];
+    expect(fromJson(toJson({ ...changed, notches })).notches).toEqual(notches);
+    expect(() => fromJson(toJson({ ...changed, notches: [{ hz: 1, width: 51 }] }))).toThrow('notches');
+  });
+
   it('keeps both panels closed when the single panel was closed', () => {
     const file = JSON.parse(toJson(changed));
     delete file.settings.leftOpen;

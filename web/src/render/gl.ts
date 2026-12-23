@@ -234,6 +234,11 @@ export class Scene {
     this.rowOffset = new Float32Array(this.rows);
   }
 
+  /** Rows of history that fit. */
+  get capacity(): number {
+    return this.rows;
+  }
+
   clear(): void {
     this.count = 0;
   }

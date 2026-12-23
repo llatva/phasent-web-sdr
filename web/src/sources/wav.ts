@@ -6,6 +6,7 @@ export async function readWavInfo(file: Blob): Promise<WavInfo> {
   const tag = (at: number) => (at + 4 <= v.byteLength ? String.fromCharCode(v.getUint8(at), v.getUint8(at + 1), v.getUint8(at + 2), v.getUint8(at + 3)) : '');
   if (!['RIFF', 'RF64'].includes(tag(0)) || tag(8) !== 'WAVE') throw new Error('This is not a WAV file.');
   let centreHz: number | undefined;
+  let startMs: number | undefined;
   let fmt: { rate: number; bits: number; float: boolean } | undefined;
   for (let at = 12; at + 8 <= v.byteLength; ) {
     const id = tag(at);
@@ -18,6 +19,7 @@ export async function readWavInfo(file: Blob): Promise<WavInfo> {
       if (code !== 1 && code !== 3) throw new Error('Compressed WAV files are not supported.');
     } else if (id === 'auxi' && size >= 36 && at + 44 <= v.byteLength) {
       centreHz = v.getUint32(at + 8 + 32, true) || undefined;
+      startMs = systemTime(v, at + 8);
     } else if (id === 'data') {
       if (!fmt) break;
       const { rate, bits, float } = fmt;
@@ -25,7 +27,7 @@ export async function readWavInfo(file: Blob): Promise<WavInfo> {
       if (rate < 8000 || rate > 400_000) throw new Error(`A sample rate of ${rate} Hz is not supported.`);
       const dataStart = at + 8;
       const bytes = Math.min(size, file.size - dataStart);
-      return { rate, bits, float, dataStart, frames: Math.floor(bytes / (bits / 4)), ...(centreHz && { centreHz }) };
+      return { rate, bits, float, dataStart, frames: Math.floor(bytes / (bits / 4)), ...(centreHz && { centreHz }), ...(startMs && { startMs }) };
     }
     at += 8 + size + (size & 1);
   }
@@ -47,4 +49,17 @@ export function decodeFrames(v: DataView, info: WavInfo, out: Float32Array): voi
     else if (info.bits === 24) out[k] = (v.getUint16(k * 3, true) | (v.getInt8(k * 3 + 2) << 16)) / 8388608;
     else out[k] = info.float ? v.getFloat32(k * 4, true) : v.getInt32(k * 4, true) / 2147483648;
   }
+}
+
+/** Windows SYSTEMTIME in UTC, or undefined if it makes no sense. */
+function systemTime(v: DataView, at: number): number | undefined {
+  const [year, month, , day, h, min, s, ms] = Array.from({ length: 8 }, (_, k) => v.getUint16(at + 2 * k, true));
+  return year >= 1980 && year < 2200 && month >= 1 && month <= 12 && day >= 1 && day <= 31 ? Date.UTC(year, month - 1, day, h, min, s, ms) : undefined;
+}
+
+/** Start time from a name such as `phasent_20261222_190512Z_…`. */
+export function startFromName(name: string): number | undefined {
+  const m = /(?<!\d)(20\d\d)(\d\d)(\d\d)[_T-](\d\d)(\d\d)(\d\d)Z/.exec(name);
+  const t = m ? Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`) : NaN;
+  return Number.isNaN(t) ? undefined : t;
 }

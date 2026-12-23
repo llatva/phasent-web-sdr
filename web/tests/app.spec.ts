@@ -509,7 +509,8 @@ test('filter widths are one click or key away', async ({ page }) => {
 
 test('the I/Q balance set by hand is seen in the waterfall', async ({ page }) => {
   await demo(page);
-  await page.evaluate((hz) => phasent.tune(hz), CENTRE);
+  // The times would cover the place to look at.
+  await page.evaluate((hz) => (phasent.setSettings('timeScale', false), phasent.tune(hz)), CENTRE);
   // Where the mirror image of the drifting signal would be, which is empty.
   const mirror = async () => {
     const c = await columns(page);

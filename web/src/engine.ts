@@ -2,7 +2,8 @@
 import { PHASENT_USB } from './radio/serial';
 import { compileDsp, instantiateDsp } from './shared/dsp-module';
 import { createRing } from './shared/ring';
-import { MODES, SCOPE_ROW, Stat, type CwEvent, type DspMessage, type DspParams, type FilterDesign, type FilterResponse, type Mode, type RecordEvent, type RecordKind, type RecordMessage, type RenderConfig, type RenderMessage, type Scene3d, type SourceEvent, type SourceMessage, type WavInfo } from './shared/types';
+import { Timeline } from './shared/timeline';
+import { MODES, SCOPE_ROW, Stat, type DspMessage, type DspParams, type FilterDesign, type FilterResponse, type Mode, type RecordEvent, type RecordKind, type RecordMessage, type RenderConfig, type RenderEvent, type RenderMessage, type Scene3d, type Signal, type SourceEvent, type SourceMessage, type TextEvent, type WavInfo } from './shared/types';
 import { openAudioInput, type AudioInput } from './sources/audio-input';
 import { GENERATOR_RATE } from './sources/generator';
 import captureUrl from './worklets/capture.ts?worker&url';
@@ -15,7 +16,7 @@ export interface EngineEvents {
   onError(message: string): void;
   onCentre(hz: number): void;
   onRecord(e: RecordEvent): void;
-  onCw(e: CwEvent): void;
+  onText(e: TextEvent): void;
 }
 
 const bulkInterface = (d: USBDevice) =>
@@ -44,8 +45,8 @@ export class Engine {
       if (e.data.type === 'error') events.onError(e.data.message);
       else events.onCentre(e.data.hz);
     };
-    this.dsp.onmessage = (e: MessageEvent<CwEvent>) => events.onCw(e.data);
-    this.render.onmessage = (e: MessageEvent<{ message: string }>) => events.onError(e.data.message);
+    this.dsp.onmessage = (e: MessageEvent<TextEvent>) => events.onText(e.data);
+    this.render.onmessage = (e: MessageEvent<RenderEvent>) => this.onRender(e.data);
     this.recorder.onmessage = (e: MessageEvent<RecordEvent>) => {
       if (e.data.type !== 'progress') {
         this.recordingEnd?.();
@@ -72,6 +73,30 @@ export class Engine {
   toRender(m: RenderMessage): void {
     if (this.ready) this.render.postMessage(m);
     else this.waiting.push(m);
+  }
+
+  /** Times of the waterfall's rows. */
+  readonly timeline = new Timeline();
+  private readonly finds = new Map<number, (s: Signal | undefined) => void>();
+  private findId = 0;
+
+  private onRender(e: RenderEvent): void {
+    if (e.type === 'error') this.events.onError(e.message);
+    else if (e.type === 'cleared') this.timeline.clear(e.capacity);
+    else if (e.type === 'second') this.timeline.add(e.row, e.time);
+    else {
+      this.finds.get(e.id)?.(e.signal);
+      this.finds.delete(e.id);
+    }
+  }
+
+  /** Looks for a signal in the spectrum. See `RenderMessage`. */
+  find(hz: number, reach: number, gap: number): Promise<Signal | undefined> {
+    const id = ++this.findId;
+    return new Promise((resolve) => {
+      this.finds.set(id, resolve);
+      this.toRender({ type: 'find', id, hz, reach, gap });
+    });
   }
 
   setView(f0: number, f1: number): void {

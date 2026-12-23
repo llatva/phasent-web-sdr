@@ -2,20 +2,66 @@
 
 A browser-based SDR receiver for the PhasentRX, which also works with other receivers that deliver I/Q to a sound card. It reads I/Q over USB, shows a large WebGL waterfall, and demodulates in WebAssembly. There is no backend: all processing happens in the user's browser.
 
-## Status (2026-12-22)
+## Status (2026-12-23)
 
 | Milestone | State |
 |---|---|
-| W1 Skeleton, rings, sources | Done. CI is written but has not run on GitHub yet |
-| W2 Waterfall and spectrum | Done, with a 3D view. 60 fps at 1400 × 800 on Intel UHD graphics; 2560 × 1440 not measured |
+| W1 Skeleton, rings, sources | Done. GitHub publishes the site from `main` |
+| W2 Waterfall and spectrum | Done, with a 3D view, a UTC time scale, snapping to signals and measuring them. 60 fps at 1400 × 800 on Intel UHD graphics; 2560 × 1440 not measured |
 | W3 Radio connection | USB audio and serial control work. Bulk USB is written against [docs/iq-protocol.md](docs/iq-protocol.md) but has no firmware to test with |
 | W4 SSB, CW, AM, filters, AGC, audio | Done, except the one-hour on-air test |
-| W5 | Done: synchronous AM, narrow FM, EQ, noise blanker, noise reduction, automatic notch |
-| W6 | Done: settings files, eleven themes with editor, bookmarks, band markers, I/Q and audio recording |
-| Other I/Q receivers | Done: any stereo audio input, tuned by hand or with `FA` CAT commands. Tested with simulated radios only |
-| W7 | Decoders not started. The signal view (constellation, phasor, eye) with symbol timing and carrier recovery is done, tested with generated signals only |
+| W5 | Done: synchronous AM, narrow FM, EQ, noise blanker, noise reduction, automatic and manual notches, sideband buttons for synchronous AM |
+| W6 | Done: settings files, eleven themes with editor, bookmarks, band markers and buttons, I/Q and audio recording |
+| Other I/Q receivers | Done: any stereo audio input, tuned by hand or with `FA` CAT commands, and calibrated to a known carrier. Tested with simulated radios only |
+| W7 | RTTY and PSK31 done, tested with generated signals and a few public recordings; not yet on the air with this app. The signal view (constellation, phasor, eye) is done. FT8 not started |
 | W8 | Offline install, licence notices and the phone layout done; accessibility review not started |
 | F1–F3 (firmware) | Not started. F1 blocks useful reception: half of the samples are missing |
+
+## Next features
+
+Ordered by **score = usefulness ÷ work**, so small improvements that are used often come first. With equal scores, the more useful one comes first.
+
+- **Usefulness**, 1 to 5: how much it improves ordinary listening on the amateur and broadcast bands. 5 is a reason to use the app, 3 helps now and then, 1 is rarely noticed.
+- **Work**, 1, 2, 3, 5 or 8: relative size including tests and documentation. 1 is a small change in one place, 8 is a new subsystem.
+
+Both are estimates. Update them when something is learnt, and move finished items to the status table.
+
+**Before all of these: the firmware's half-rate stream (F1).** It distorts everything a PhasentRX receives, so no feature here helps its users as much. It has no score because the cause, and so the work, is not known. Other I/Q receivers are not affected.
+
+### Next
+
+| # | Feature | Usefulness | Work | Score | What the user gets | Basis and risks |
+|---|---|---|---|---|---|---|
+| 1 | **Stay awake** | 2 | 1 | 2.0 | Keeps the screen on while receiving, and shows play and mute on the lock screen | Mostly for phones and tablets |
+| 2 | **Radio profiles** | 2 | 1 | 2.0 | Several named custom radios to switch between | One custom radio can be saved today |
+| 3 | **Save the picture** | 2 | 1 | 2.0 | The waterfall or 3D view as an image with frequency, time and mode | The renderer must draw and copy in one step |
+| 4 | **Move within recordings** | 3 | 2 | 1.5 | Position, pause and repeat for I/Q playback | Filter, AGC and decoder state must be reset after a jump |
+| 5 | **Accessibility review** | 3 | 2 | 1.5 | Keyboard and screen reader use of every control, contrast of all themes | Part of W8 |
+| 6 | **Listen back** | 4 | 3 | 1.3 | Keeps the last minutes of I/Q in memory: scroll the waterfall back, replay what you missed in any mode, or save it | About 113 MB for 5 minutes at 16 bits, so the length is a setting. The waterfall itself holds 68 s at 30 rows/s |
+
+### Later
+
+| # | Feature | Usefulness | Work | Score | What the user gets | Basis and risks |
+|---|---|---|---|---|---|---|
+| 7 | **Icom CI-V control** | 3 | 3 | 1.0 | Tunes Icom radios, which do not know the `FA` command | Useful only to Icom owners. Needs a tester with the radio |
+| 8 | **Broadcast schedule labels** | 2 | 2 | 1.0 | Station names in the spectrum from a schedule file that the user loads | No server needed. Do not ship a schedule without checking its licence |
+| 9 | **Second receiver** | 4 | 5 | 0.8 | Another frequency in the same band, one in each ear, for split operation and pile-ups | The DSP worker runs two receivers, so its load roughly doubles. The controls need a clear idea of which receiver they change |
+| 10 | **Scan bookmarks and ranges** | 2 | 3 | 0.7 | Steps through frequencies and stops on activity | Fast inside the received band; outside it the radio must retune |
+| 11 | **FT8** | 5 | 8 | 0.6 | List of decoded stations with level and distance | Own worker, loaded on demand. Needs a clock within about a second and a decoder with a compatible licence. Weak-signal results depend on F1 with the PhasentRX |
+| 12 | **Morse skimmer** | 3 | 5 | 0.6 | Decodes every CW signal in view and labels it with its callsign | Many copies of the present decoder; measure its load first |
+
+### Order of work
+
+1. **Next** starts with the three small items, which fit in one release. The accessibility review belongs before 1.0, whatever its score. Moving within recordings comes before listening back, because both must restart the filter, AGC and decoders after a jump in time.
+2. **Later** items are started one at a time. FT8 is the most useful feature of all but also the largest, so it comes after 1.0 unless question 2 below is decided otherwise.
+
+### Not planned
+
+| Idea | Reason |
+|---|---|
+| Live DX cluster spots | Needs a server between the browser and the cluster; the app has none |
+| Transmitting | The app is a receiver, and the I/Q stream goes one way |
+| Broadcast FM | Its channel is wider than the received band |
 
 ## 1. Fix first: half of the I/Q stream is missing
 
@@ -80,7 +126,7 @@ flowchart LR
   RING --> DSP[DSP worker: demodulation]
   RING --> FFT[Render worker: FFT + WebGL2]
   DSP --> AR[(Audio ring)] --> AW[Audio worklet] --> OUT[Speakers]
-  DSP --> DIG[Digital-mode worker]
+  DSP -.-> DIG[FT8 worker, later]
   UI[Main thread: UI] <-->|Web Serial| RX
   UI -->|parameters| DSP
   UI -->|view, theme| FFT
@@ -132,17 +178,23 @@ Each block starts with a fixed header:
 2. Noise blanker, before any narrow filter.
 3. Software oscillator shifts the wanted signal to 0 Hz.
 4. Decimate: 23.4 kHz for AM and narrow FM, 11.7 kHz for SSB, CW and digital modes.
-5. Channel filter: linear-phase FIR with draggable low and high edges. Changes cross-fade to avoid clicks.
+5. Channel filter: linear-phase FIR with draggable low and high edges. Changes cross-fade to avoid clicks. Notches set by hand follow it: they stay at their radio frequency when the dial moves, work in every mode, and also act on the decoders and the S-meter.
 6. S-meter and squelch, measured before AGC.
-7. Demodulator: SSB, CW with adjustable pitch, AM, synchronous AM with sideband selection, or narrow FM with de-emphasis.
-8. Automatic notch (not in CW or FM), then spectral noise reduction. Both come before the AGC, so a whistle cannot hold the gain down and gain changes do not disturb the noise estimate. Noise reduction adds about 44 ms of delay.
+7. Demodulator: SSB, CW with adjustable pitch, AM, synchronous AM (both sidebands, or only the lower or upper one), or narrow FM with de-emphasis.
+8. Automatic notch (not in CW, digital modes or FM), then spectral noise reduction. Both come before the AGC, so a whistle cannot hold the gain down and gain changes do not disturb the noise estimate. Noise reduction adds about 44 ms of delay.
 9. AGC with fast, medium, slow and manual settings. Not used for FM.
 10. Audio: high-pass and low-pass, 5-band parametric EQ, volume, limiter.
 11. Resample to the output device's rate.
 
 The Morse decoder branches off after the channel filter, so AGC, squelch and noise reduction do not affect it. It finds the tone nearest the dial, filters it to suit the sending speed, estimates that speed (5–60 WPM) from the timing and decides about 0.8 s behind the signal. `cargo test -p phasent-dsp cw::tests::table -- --ignored --nocapture` prints its error rates against noise and speed.
 
-Digital modes branch off after step 7, before AGC, noise reduction and EQ. Order: RTTY, PSK31, then FT8. FT8 runs in its own worker, needs an accurate computer clock, and any existing decoder used must be compatible with this project's licence, GPL-3.0-or-later.
+RTTY and PSK31 branch off at the same place, in the mode `data`. Like CW, it has the dial in the middle of the signal.
+
+- **PSK31 and PSK63:** 8 samples per symbol. The spectrum of the squared signal gives the frequency, and the rhythm of the envelope gives the timing.
+- **RTTY:** one filter per tone, each with its own threshold, so fading of one tone does less harm. The two tones are searched near the dial.
+- Both print only while the signal passes a quality check, so noise gives little text. Simulated character errors, with noise in 2.5 kHz: PSK31 2 % at −9 dB, RTTY 4 % at −5 dB. `cargo test -p phasent-dsp digi::tests::table -- --ignored --nocapture` prints the table.
+
+FT8 comes much later; see [Next features](#next-features). It runs in its own worker, needs an accurate computer clock, and any existing decoder used must be compatible with this project's licence, GPL-3.0-or-later.
 
 Broadcast FM is out of scope: its roughly 200 kHz channel is wider than the receiver's 93.75 kHz.
 
@@ -156,6 +208,8 @@ Broadcast FM is out of scope: its roughly 200 kHz channel is wider than the rece
 - Controls: click to tune, drag to pan, wheel, buttons, keys or Shift + drag to zoom, drag filter edges, automatic or manual level range.
 - The spectrum trace above has averaging and peak hold. Bookmarks and band edges are drawn as overlays.
 - The 3D view draws the newest 320 rows of the same texture as a surface over the whole area. The vertex shader reads the levels, so it needs no other data. The page and the renderer share one camera matrix, which also places the labels and finds the frequency under the pointer.
+- One signal finder in the render worker serves snapping, zero beat, calibration, notches and measuring. It works on a slow average of the spectrum, takes the noise from the bins near the median, and finds the peak between bins by a parabola in dB.
+- The renderer marks the first row of every second with its time: the clock when receiving, the file's own time when playing. A canvas of its own draws the times, so the labels move with the rows at little cost.
 - Handle a lost WebGL context by rebuilding the textures and continuing.
 
 Layout: the spectrum and the waterfall fill the window, half each on a desktop. A slim top bar has frequency, mode and S-meter; two collapsible side panels hold everything else: receiving on the left (filter, audio, noise, radio, bookmarks, recording), look and feel plus the app itself on the right (display, theme, settings file, diagnostics). The panels and the spectrum are resized by dragging their borders, and snap closed at the edge. A status row at the bottom shows the two radio links (IQ, CTRL), lost samples, audio dropouts and DSP load. Main functions have keyboard shortcuts, listed with `?`. On phones and in narrow windows the panels open over the waterfall one at a time, and band and mode are drop-downs.
@@ -257,3 +311,5 @@ W1, W2 and most of W4 can be built with generated or recorded I/Q, so they do no
 ## 16. Open questions
 
 1. Should the app update the radio's firmware? The plan assumes not.
+2. Does version 1.0 need FT8? Milestone W7 includes it. The feature order assumes that 1.0 ships without it and FT8 follows in 1.1.
+3. Which radios do the users have? It decides how useful Icom control and radio profiles are.

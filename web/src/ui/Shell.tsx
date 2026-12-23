@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 import { MIN_SPAN, type App } from '../app';
 import { MODES, Stat, type Mode } from '../shared/types';
-import { CwText } from './CwText';
+import { DecodedText } from './DecodedText';
 import { Dial } from './Dial';
 import { formatHz, formatTime, MODE_HELP, MODE_NAMES, sUnits } from './format';
 import { ReceiverPanel, ViewPanel } from './Panel';
@@ -36,7 +36,10 @@ export function Shell(props: { app: App }) {
 
   function key(e: KeyboardEvent): void {
     const t = e.target as HTMLElement;
-    if (e.key === 'Escape' && narrow()) setDrawer(undefined);
+    if (e.key === 'Escape') {
+      app.setPlacing(false);
+      if (narrow()) setDrawer(undefined);
+    }
     if (e.ctrlKey || e.metaKey || e.altKey || t.closest('input, select, textarea') || shortcuts.open) return;
     const { step, dialHz } = app.settings;
     const actions: Record<string, () => void> = {
@@ -49,6 +52,12 @@ export function Shell(props: { app: App }) {
       f: app.nextPreset,
       d: () => app.running() && app.setSettings('view3d', (v) => !v),
       s: () => app.setSettings('scopeOpen', (v) => !v),
+      z: () => void app.zeroBeat(),
+      n: () => {
+        const at = app.pointer();
+        if (at !== undefined) void app.toggleNotch(at, (8 * app.view().span) / innerWidth);
+        else if (app.running()) app.setPlacing((v) => !v);
+      },
       '?': () => shortcuts.showModal(),
       m: () => app.setMuted(!app.muted()),
       r: () => toggle('left'),
@@ -142,13 +151,16 @@ export function Shell(props: { app: App }) {
             <Show when={!app.running()}>
               <Start app={app} />
             </Show>
+            <Show when={app.running() && app.settings.view3d && app.settings.hint3d}>
+              <Hint3d app={app} />
+            </Show>
             <div class="bottom">
               <Show when={app.running()}>
                 <Zoom app={app} />
               </Show>
               <Notices app={app} />
-              <Show when={app.running() && app.settings.mode === 'cw' && app.settings.cwDecode}>
-                <CwText app={app} />
+              <Show when={app.running() && app.decoding()}>
+                <DecodedText app={app} />
               </Show>
             </div>
           </div>
@@ -173,7 +185,9 @@ export function Shell(props: { app: App }) {
 function Title() {
   return (
     <div class="title" title={`Phasent web SDR (by OH3HZB) v${__VERSION__}`}>
+      <span>
       Phasent web SDR (by OH3HZB) <small>v{__VERSION__}</small>
+      </span>
     </div>
   );
 }
@@ -195,6 +209,22 @@ function BandAndMode(props: { app: App }) {
         <For each={MODES}>{(m) => <option value={m} selected={app.settings.mode === m}>{MODE_NAMES[m]}</option>}</For>
       </select>
     </>
+  );
+}
+
+/** How to move in the 3D view. Zooming comes first: at full width there is nothing to pan to. */
+function Hint3d(props: { app: App }) {
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const rows = touch
+    ? [['Pinch', 'zoom in'], ['Drag', 'pan when zoomed in'], ['Two fingers', 'rotate'], ['Tap', 'tune']]
+    : [['Scroll', 'zoom in at the pointer'], ['Drag', 'pan when zoomed in'], ['Right-drag', 'rotate'], ['Click', 'tune']];
+  return (
+    <div class="hint" role="note" aria-label="3D view controls">
+      <dl>
+        <For each={rows}>{([how, what]) => <><dt>{how}</dt><dd>{what}</dd></>}</For>
+      </dl>
+      <button class="icon" aria-label="Close the guide" title="Close. The list stays under Shortcuts (key ?)" onClick={() => props.app.setSettings('hint3d', false)}>✕</button>
+    </div>
   );
 }
 

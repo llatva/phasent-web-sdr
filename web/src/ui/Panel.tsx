@@ -1,6 +1,6 @@
 import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { App } from '../app';
-import { DEFAULTS, EDGE_LIMIT, FFT_SIZES, filterPresets, fromJson, SQUELCH_OFF, STEPS, toJson, type AgcSpeed, type BlankerLevel } from '../settings/settings';
+import { DATA_DECODERS, DEFAULTS, EDGE_LIMIT, FFT_SIZES, fromJson, SQUELCH_OFF, STEPS, toJson, NOTCH_WIDTHS, type AgcSpeed, type BlankerLevel, type DataDecoder } from '../settings/settings';
 import { Bookmarks } from './Bookmarks';
 import { Check, download, FileButton, Section, Select, Slider } from './controls';
 import { FilterDesign } from './FilterDesign';
@@ -8,7 +8,7 @@ import { RadioSetup } from './RadioSetup';
 import { RecordSection } from './RecordSection';
 import { ThemeSection } from './ThemeSection';
 import { Stat } from '../shared/types';
-import { parseKhz } from './format';
+import { formatHz, parseKhz } from './format';
 
 const EQ_LABELS = ['120', '350', '900', '1.8k', '3.2k'];
 
@@ -17,6 +17,7 @@ export function ReceiverPanel(props: { app: App }) {
   const app = props.app;
   const s = app.settings;
   const set = app.setSettings;
+  const noAutoNotch = () => s.mode === 'cw' || s.mode === 'data' || s.mode === 'nfm';
 
   return (
     <aside class="panel left" style={{ '--width': `${s.leftWidth}px` }} aria-label="Receiver settings">
@@ -25,13 +26,33 @@ export function ReceiverPanel(props: { app: App }) {
           onInput={(v) => app.setFilter(v, app.filter().hi, 'lo')} />
         <Slider label="High edge" min={-EDGE_LIMIT[s.mode]} max={EDGE_LIMIT[s.mode]} step={10} value={app.filter().hi} text={`${app.filter().hi} Hz`}
           onInput={(v) => app.setFilter(app.filter().lo, v, 'hi')} />
-        <Show when={s.mode === 'cw'}>
+        <Show when={s.mode === 'data'}>
+          <Select label="Decoder" value={s.dataDecoder} onChange={app.setDecoder}
+            options={(Object.keys(DATA_DECODERS) as DataDecoder[]).map((d) => [d, DATA_DECODERS[d].name] as const)} />
+          <Show when={DATA_DECODERS[s.dataDecoder].kind === 2}>
+            <Check label="Reverse (mark and space)" checked={s.dataReverse} onChange={(v) => set('dataReverse', v)} />
+          </Show>
+        </Show>
+        <Show when={s.mode === 'sam'}>
+          <div class="row">
+            <span>Sideband</span>
+            <div class="joined" role="group" aria-label="Sideband">
+              <For each={['lower', 'both', 'upper'] as const}>
+                {(side) => (
+                  <button aria-pressed={app.samSide() === side} title={side === 'both' ? 'Both sides of the carrier' : `Only the ${side} side, to avoid interference on the other`}
+                    onClick={() => app.setSamSide(side)}>{side[0].toUpperCase() + side.slice(1)}</button>
+                )}
+              </For>
+            </div>
+          </div>
+        </Show>
+        <Show when={s.mode === 'cw' || s.mode === 'data'}>
           <Slider label="Pitch" min={300} max={1200} step={10} value={s.cwPitch} text={`${s.cwPitch} Hz`} reset={DEFAULTS.cwPitch}
             onInput={(v) => set('cwPitch', v)} />
         </Show>
         <div class="row">
           <div class="joined" role="group" aria-label="Filter width">
-            <For each={filterPresets(s.mode)}>
+            <For each={app.presets()}>
               {(p) => (
                 <button aria-pressed={app.filter().lo === p.lo && app.filter().hi === p.hi} title={`${p.lo} to ${p.hi} Hz. Key F: next width`} onClick={() => app.applyPreset(p)}>
                   {p.name}
@@ -39,10 +60,13 @@ export function ReceiverPanel(props: { app: App }) {
               )}
             </For>
           </div>
-          <Show when={s.mode === 'cw'}>
-            <Check label="Decode Morse" checked={s.cwDecode} onChange={(v) => set('cwDecode', v)} />
+          <Show when={s.mode !== 'usb' && s.mode !== 'lsb'}>
+            <button disabled={!app.running()} title="Tune exactly to the signal in the passband (key Z)" onClick={() => void app.zeroBeat()}>Zero beat</button>
           </Show>
         </div>
+        <Show when={s.mode === 'cw'}>
+          <Check label="Decode Morse" checked={s.cwDecode} onChange={(v) => set('cwDecode', v)} />
+        </Show>
       </Section>
 
       <FilterDesign app={app} />
@@ -76,14 +100,31 @@ export function ReceiverPanel(props: { app: App }) {
           onInput={(v) => set('reductionDb', v)} />
         <Select label="Noise blanker" value={s.blanker} onChange={(v: BlankerLevel) => set('blanker', v)}
           options={[['off', 'Off'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]} />
-        <Check label={`Automatic notch${s.mode === 'cw' ? ' (not in CW)' : s.mode === 'nfm' ? ' (not in FM)' : ''}`} checked={s.notch}
-          onChange={(v) => set('notch', v)} />
+        <div class="split">
+          <Check label="Automatic notch" checked={s.notch} disabled={noAutoNotch()} onChange={(v) => set('notch', v)}
+            title={noAutoNotch() ? 'Not in CW, DATA and FM: it would remove the signal itself' : 'Removes whistles by itself'} />
+          <button aria-pressed={app.placing()} disabled={!app.running()} title="Then click a whistle in the spectrum (key N, or Alt + click)" onClick={() => app.setPlacing((v) => !v)}>
+            {app.placing() ? 'Click a whistle…' : 'Add notch'}
+          </button>
+        </div>
+        <For each={s.notches}>
+          {(n, k) => (
+            <div class="notch" role="group" aria-label={`Notch at ${formatHz(n.hz)}`}>
+              <span>{formatHz(n.hz)}</span>
+              <select aria-label="Width" onChange={(e) => set('notches', k(), 'width', NOTCH_WIDTHS[e.currentTarget.selectedIndex])}>
+                <For each={NOTCH_WIDTHS}>{(w) => <option selected={w === n.width}>{w} Hz</option>}</For>
+              </select>
+              <button class="icon" aria-label="Remove notch" title="Remove" onClick={() => app.removeNotch(k())}>✕</button>
+            </div>
+          )}
+        </For>
       </Section>
 
       <Section app={props.app} title="Radio">
         <RadioSetup app={app} />
         <Select label="Tuning step" value={s.step} onChange={(v) => set('step', v)}
           options={STEPS.map((n) => [n, n < 1000 ? `${n} Hz` : `${n / 1000} kHz`] as const)} />
+        <Check label="Snap clicks to signals" checked={s.snap} onChange={(v) => set('snap', v)} />
         <Show when={app.radioOn()}
           fallback={
             <Show when={!app.custom()}>
@@ -120,6 +161,7 @@ export function ReceiverPanel(props: { app: App }) {
               e.currentTarget.value = String(s.correctionPpm);
             }} />
         </label>
+        <Calibration app={app} />
         <Check label="Swap I and Q" checked={s.swapIq} onChange={app.setSwap} />
       </Section>
 
@@ -162,6 +204,8 @@ export function ViewPanel(props: { app: App }) {
         <Check label="Peak hold" checked={s.peakHold} onChange={(v) => set('peakHold', v)} />
         <Select label="Amateur bands" value={s.bandRegion} onChange={(v) => set('bandRegion', v)}
           options={[[0, 'Hidden'], [1, 'Region 1'], [2, 'Region 2'], [3, 'Region 3']]} />
+        <Check label="Time scale" checked={s.timeScale} onChange={(v) => set('timeScale', v)} />
+        <Check label="Measure the signal at the pointer" checked={s.measure} onChange={(v) => set('measure', v)} />
       </Section>
 
       <ThemeSection app={app} />
@@ -169,6 +213,38 @@ export function ViewPanel(props: { app: App }) {
       <SettingsFile app={app} />
       <Diagnostics app={app} />
     </aside>
+  );
+}
+
+/** Sets the frequency correction from a station whose frequency is known. */
+function Calibration(props: { app: App }) {
+  const app = props.app;
+  // The radio's oscillator matters, so there must be a radio.
+  const live = () => app.running()?.kind === 'audio' || app.running()?.kind === 'bulk';
+  return (
+    <Show when={app.calibration()} fallback={
+      <button disabled={!live()} title={live() ? 'Tune to a station of known frequency first, for example a time signal' : 'Needs a connected radio'}
+        onClick={() => void app.measureCarrier()}>Calibrate to a carrier…</button>
+    }>
+      {(c) => {
+        let field!: HTMLInputElement;
+        return (
+          <form class="calibration" aria-label="Calibration" onSubmit={(e) => {
+            e.preventDefault();
+            const hz = parseKhz(field.value);
+            if (hz) app.calibrate(hz);
+          }}>
+            <p class="note">The carrier shows at {(c().hz / 1000).toFixed(4)} kHz. Enter its true frequency:</p>
+            <div class="row">
+              {/* Broadcast and time stations are on whole kilohertz. */}
+              <input ref={field} inputMode="decimal" aria-label="True frequency in kHz" value={Math.round(c().hz / 1000)} />
+              <button type="submit">Set</button>
+              <button type="button" onClick={() => app.setCalibration(undefined)}>Cancel</button>
+            </div>
+          </form>
+        );
+      }}
+    </Show>
   );
 }
 

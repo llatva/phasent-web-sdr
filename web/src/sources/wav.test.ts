@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { centreFromName, decodeFrames, readWavInfo } from './wav';
+import { wavHeader } from '../recording/wav-writer';
+import { centreFromName, decodeFrames, readWavInfo, startFromName } from './wav';
 
 function wav(bits: number, data: number[], channels = 2): Blob {
   const b = new DataView(new ArrayBuffer(54 + data.length));
@@ -28,6 +29,14 @@ describe('I/Q WAV files', () => {
     const out = new Float32Array(2);
     decodeFrames(new DataView(await file.slice(54).arrayBuffer()), info, out);
     expect([...out]).toEqual([0.5, -1]);
+  });
+
+  it('finds the start time', async () => {
+    const start = new Date('2026-12-22T19:05:12.345Z');
+    const info = await readWavInfo(new Blob([wavHeader({ channels: 2, rate: 93750, bits: 16, centreHz: 14_100_000, start }, 4), new Uint8Array(4)]));
+    expect(info).toMatchObject({ startMs: start.getTime(), centreHz: 14_100_000 });
+    expect(startFromName('phasent_20261222_190512Z_14100000Hz_IQ.wav')).toBe(Date.UTC(2026, 11, 22, 19, 5, 12));
+    expect(startFromName('band_7050000Hz.wav')).toBeUndefined();
   });
 
   it('explains unusable files', async () => {

@@ -92,6 +92,8 @@ async function playFile(
       used += n;
     }
     ring.write(buf, frames);
+    // Without a known start the scale shows the position in the file.
+    stats[Stat.Clock] = (info.startMs ?? 0) + ((at + used) / info.rate) * 1000 - Date.now();
   });
 }
 

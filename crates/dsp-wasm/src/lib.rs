@@ -3,6 +3,7 @@
 //! thread, so plain statics are safe here.
 
 use phasent_dsp::{
+    digi::DigiSpec,
     fir::{response_db, FilterSpec, Window},
     receiver::{channel_rate, Mode, Receiver},
     scope::{ScopeSpec, ROW},
@@ -13,13 +14,16 @@ use std::ptr::addr_of_mut;
 /// Largest block accepted by one call, in I/Q frames.
 const MAX_FRAMES: usize = 4096;
 const MAX_AUDIO: usize = 32768;
+const MAX_NOTCHES: usize = 16;
 
 static mut INPUT: [f32; 2 * MAX_FRAMES] = [0.0; 2 * MAX_FRAMES];
 static mut AUDIO: [f32; MAX_AUDIO] = [0.0; MAX_AUDIO];
-/// Decoded Morse, UTF-8. A block yields a few characters at most.
+/// Decoded text, UTF-8. A block yields a few characters at most.
 static mut TEXT: [u8; 1024] = [0; 1024];
 /// Rows for the signal views, see `phasent_dsp::scope`.
 static mut SCOPE: [f32; ROW * MAX_FRAMES] = [0.0; ROW * MAX_FRAMES];
+static mut FOUND: [f64; 5] = [0.0; 5];
+static mut NOTCHES: [f64; 2 * MAX_NOTCHES] = [0.0; 2 * MAX_NOTCHES];
 static mut RX: Option<Receiver> = None;
 static mut SPEC: Option<Spectrum> = None;
 
@@ -120,10 +124,10 @@ pub extern "C" fn rx_level() -> f32 {
     rx().level_dbfs()
 }
 
-/// Bit 0: squelch open. Bit 1: synchronous AM locked.
+/// Bit 0: squelch open. Bit 1: synchronous AM locked. Bit 2: digital decoder locked.
 #[no_mangle]
 pub extern "C" fn rx_flags() -> u32 {
-    rx().squelch_open() as u32 | (rx().sam_locked() as u32) << 1
+    rx().squelch_open() as u32 | (rx().sam_locked() as u32) << 1 | (rx().digi_locked() as u32) << 2
 }
 
 #[no_mangle]
@@ -131,10 +135,33 @@ pub extern "C" fn rx_set_cw_decoder(on: u32) {
     rx().set_cw_decoder(on != 0)
 }
 
-/// Moves newly decoded text to `rx_cw_text_ptr` and returns its length in bytes.
+/// `kind` 0: off, 1: PSK, 2: RTTY, 3: RTTY with the tones exchanged.
 #[no_mangle]
-pub extern "C" fn rx_cw_text() -> usize {
-    let text = rx().take_cw_text();
+pub extern "C" fn rx_set_digi(kind: u32, baud: f64, shift: f64) {
+    rx().set_digi(match kind {
+        0 => None,
+        1 => Some(DigiSpec::Psk { baud }),
+        _ => Some(DigiSpec::Rtty { baud, shift, reverse: kind == 3 }),
+    })
+}
+
+/// Pairs of frequency from the stream's centre and width, in Hz.
+#[no_mangle]
+pub extern "C" fn rx_notches_ptr() -> *mut f64 {
+    addr_of_mut!(NOTCHES) as *mut f64
+}
+
+#[no_mangle]
+pub extern "C" fn rx_set_notches(count: usize) {
+    let all = unsafe { &*addr_of_mut!(NOTCHES) };
+    let list: Vec<(f64, f64)> = all.chunks_exact(2).take(count).map(|n| (n[0], n[1])).collect();
+    rx().set_notches(&list)
+}
+
+/// Moves newly decoded text to `rx_text_ptr` and returns its length in bytes.
+#[no_mangle]
+pub extern "C" fn rx_text() -> usize {
+    let text = rx().take_text();
     let to = unsafe { &mut *addr_of_mut!(TEXT) };
     let mut n = text.len().min(to.len());
     while !text.is_char_boundary(n) {
@@ -145,7 +172,7 @@ pub extern "C" fn rx_cw_text() -> usize {
 }
 
 #[no_mangle]
-pub extern "C" fn rx_cw_text_ptr() -> *const u8 {
+pub extern "C" fn rx_text_ptr() -> *const u8 {
     addr_of_mut!(TEXT) as *const u8
 }
 
@@ -220,8 +247,23 @@ pub extern "C" fn spec_feed(frames: usize, gain: f32, phase: f32) {
 }
 
 #[no_mangle]
-pub extern "C" fn spec_compute(avg: f32, decay: f32) {
-    spec().compute(avg, decay)
+pub extern "C" fn spec_compute(avg: f32, decay: f32, mean: f32) {
+    spec().compute(avg, decay, mean)
+}
+
+#[no_mangle]
+pub extern "C" fn spec_reset_mean() {
+    spec().reset_mean()
+}
+
+/// See `Spectrum::find`. Returns a pointer to peak, lower edge, upper edge,
+/// level and noise, or null if there is no signal.
+#[no_mangle]
+pub extern "C" fn spec_find(at: f64, reach: f64, gap: f64, far: f64) -> *const f64 {
+    let Some(f) = spec().find(at, reach, gap, far) else { return std::ptr::null() };
+    let to = unsafe { &mut *addr_of_mut!(FOUND) };
+    *to = [f.peak, f.lo, f.hi, f.level, f.noise];
+    to.as_ptr()
 }
 
 /// 2N bytes: the row and its maximum pyramid.

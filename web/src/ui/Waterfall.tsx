@@ -1,10 +1,11 @@
-import { createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from 'solid-js';
 import { MIN_SPAN, type App } from '../app';
 import { bandsIn } from '../settings/bands';
 import { rgb, waterfallMarks } from '../settings/themes';
 import type { Bookmark } from '../settings/settings';
 import { camera, DEFAULT_ORBIT, ROWS_3D, turn, type Camera } from '../render/camera';
-import { HEADROOM_DB, Stat } from '../shared/types';
+import { HEADROOM_DB, Stat, type Signal } from '../shared/types';
+import { formatClock, isClockTime } from '../shared/timeline';
 import { formatHz, tickStep } from './format';
 
 const EDGE_PX = 6;
@@ -12,8 +13,8 @@ const EDGE_PX = 6;
 const BORDER_PX = 4;
 /** The same reaches, and the least movement of a drag, for a mouse and for a finger. */
 const REACH = {
-  mouse: { edge: EDGE_PX, border: BORDER_PX, slip: 3 },
-  touch: { edge: 16, border: 14, slip: 8 },
+  mouse: { edge: EDGE_PX, border: BORDER_PX, slip: 3, snap: 12 },
+  touch: { edge: 16, border: 14, slip: 8, snap: 24 },
 };
 const isTouch = (e: MouseEvent) => (e as PointerEvent).pointerType === 'touch';
 const reach = (e: MouseEvent) => REACH[isTouch(e) ? 'touch' : 'mouse'];
@@ -25,14 +26,37 @@ const FONTS = {
   retro: { label: `13px ${RETRO}`, axis: `16px ${RETRO}`, bandY: 30 },
 } as const;
 
+/** How long the pointer rests before the signal under it is measured, and how often again. */
+const REST_MS = 300;
+const REMEASURE_MS = 500;
+
+type Point = [number, number];
+/** Tick from an edge of the 3D view outwards. Returns the place for its label beyond the tick. */
+function tick(c: CanvasRenderingContext2D, colour: string, at: Point, out: Point, length: number, text: string): Point {
+  const d = Math.max(1, Math.hypot(out[0] - at[0], out[1] - at[1]));
+  const [dx, dy] = [(out[0] - at[0]) / d, (out[1] - at[1]) / d];
+  c.strokeStyle = colour;
+  c.lineWidth = 1;
+  c.beginPath();
+  c.moveTo(...at);
+  c.lineTo(at[0] + dx * length, at[1] + dy * length);
+  c.stroke();
+  const far = length + 5 + Math.abs(dx) * (c.measureText(text).width / 2) + Math.abs(dy) * 8;
+  return [at[0] + dx * far, at[1] + dy * far];
+}
+
 export function Waterfall(props: { app: App }) {
   // The app object never changes; reading it once is intentional.
   const app = props.app;
   let host!: HTMLDivElement;
   let glCanvas!: HTMLCanvasElement;
+  let times!: HTMLCanvasElement;
   let overlay!: HTMLCanvasElement;
   const [size, setSize] = createSignal({ w: 1, h: 1, dpr: 1 });
   const [hover, setHover] = createSignal<number>();
+  /** Height of the pointer, for the time of the row under it. */
+  const [hoverY, setHoverY] = createSignal(0);
+  const [measured, setMeasured] = createSignal<Signal>();
   const [onBorder, setOnBorder] = createSignal(false);
   /** Range being chosen with Shift + drag, in pixels. */
   const [range, setRange] = createSignal<[number, number]>();
@@ -53,7 +77,7 @@ export function Waterfall(props: { app: App }) {
     const { w, h } = size();
     // Room for the labels, the buttons in the corner and decoded Morse.
     const side = w < 500 ? 38 : 56;
-    const bottom = (h < 300 ? 42 : 62) + (app.settings.mode === 'cw' && app.settings.cwDecode ? 40 : 0);
+    const bottom = (h < 300 ? 42 : 62) + (app.decoding() ? 40 : 0);
     return camera(app.settings.orbitYaw, app.settings.orbitPitch, w, h, { left: side, right: side, top: 14, bottom });
   });
   createEffect(() => {
@@ -95,7 +119,125 @@ export function Waterfall(props: { app: App }) {
       observer.disconnect();
       clearInterval(timer);
     });
+    let request = requestAnimationFrame(function loop() {
+      request = requestAnimationFrame(loop);
+      // The labels move with the rows.
+      if (timesStale || app.engine.stats[Stat.Rows] !== timesRow) drawTimes();
+    });
+    onCleanup(() => cancelAnimationFrame(request));
   });
+
+  let timesStale = true;
+  let timesRow = -1;
+  createEffect(() => {
+    void [size(), cam(), app.theme(), app.settings.timeScale, app.traceHeight(), app.scaleHeight(), app.running(), app.settings.rowsPerSecond, app.decoding()];
+    timesStale = true;
+  });
+  /** Height of a row in the flat view. */
+  const rowPx = () => Math.max(1, Math.round(size().dpr)) / size().dpr;
+
+  /** Times down the left side of the waterfall, or along the side of the 3D view. */
+  function drawTimes(): void {
+    timesStale = false;
+    const newest = (timesRow = app.engine.stats[Stat.Rows]);
+    const { w, h, dpr } = size();
+    const [pw, ph] = [Math.round(w * dpr), Math.round(h * dpr)];
+    if (times.width !== pw || times.height !== ph) [times.width, times.height] = [pw, ph];
+    const c = times.getContext('2d')!;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, w, h);
+    if (!app.settings.timeScale || !app.running()) return;
+    const { ui } = app.theme();
+    c.font = FONTS[app.theme().font ?? 'normal'].axis;
+    c.textBaseline = 'middle';
+    const c3 = cam();
+    if (c3) {
+      const { box, near, project } = c3;
+      const x = near.x * box.x;
+      const place = (row: number) => box.z * (1 - (2 * row) / (ROWS_3D - 1));
+      const [a, b] = [project(x, 0, box.z), project(x, 0, -box.z)];
+      const gap = (40 * ROWS_3D) / Math.max(40, Math.hypot(a[0] - b[0], a[1] - b[1]));
+      c.textAlign = 'center';
+      for (const m of app.engine.timeline.labels(gap)) {
+        const age = newest - m.row;
+        // The corners belong to the frequency scale.
+        if (age < 0.06 * ROWS_3D || age > 0.97 * ROWS_3D) continue;
+        const text = formatClock(m.time);
+        const half = c.measureText(text).width / 2 + 2;
+        const [tx, ty] = tick(c, ui.dim, project(x, 0, place(age)), project(2 * x, 0, place(age)), 6, text);
+        c.fillStyle = ui.dim;
+        c.fillText(text, Math.max(half, Math.min(w - half, tx)), ty);
+      }
+      return;
+    }
+    const top = app.traceHeight() + app.scaleHeight();
+    // Decoded text covers the lowest part.
+    const bottom = h - 12 - (app.decoding() ? 40 : 0);
+    c.textAlign = 'left';
+    for (const m of app.engine.timeline.labels(60 / rowPx())) {
+      const y = Math.round(top + (newest - m.row) * rowPx());
+      if (y < top + 12 || y > bottom) continue;
+      const text = formatClock(m.time);
+      c.globalAlpha = 0.72;
+      c.fillStyle = ui.surface;
+      c.fillRect(8, y - 9, c.measureText(text).width + 8, 18);
+      c.globalAlpha = 1;
+      c.fillStyle = ui.text;
+      c.fillRect(0, y, 8, 1);
+      c.fillText(text, 12, y + 1);
+    }
+  }
+
+  // Measures while the pointer rests.
+  createEffect(() => {
+    const x = hover();
+    app.setPointer(x === undefined ? undefined : untrack(() => hzAt(x)));
+    setMeasured(undefined);
+    if (x === undefined || !app.settings.measure || !app.running()) return;
+    let timer = setTimeout(async function measure() {
+      const s = await untrack(() => app.findSignal(hzAt(x), 8 * hzPerPx()));
+      if (gone) return;
+      setMeasured(s);
+      timer = setTimeout(measure, REMEASURE_MS);
+    }, REST_MS);
+    let gone = false;
+    onCleanup(() => {
+      gone = true;
+      clearTimeout(timer);
+    });
+  });
+
+  /** Frequency and time under the pointer, and what was measured there. */
+  function hoverLines(hx: number): string[] {
+    const lines = [formatHz(hzAt(hx))];
+    const row = (hoverY() - app.traceHeight() - app.scaleHeight()) / rowPx();
+    const time = cam() || row < 0 ? undefined : app.engine.timeline.at(app.engine.stats[Stat.Rows] - row);
+    if (time !== undefined) lines.push(`${formatClock(time)}${isClockTime(time) ? ' UTC' : ''}`);
+    const s = measured();
+    if (s) {
+      const width = s.hi - s.lo;
+      lines.push(`Peak ${formatHz(s.hz)}`, `${s.level.toFixed(0)} dBFS, S/N ${s.snr.toFixed(0)} dB`, `${width < 1000 ? `${Math.round(width)} Hz` : `${(width / 1000).toFixed(1)} kHz`} wide`);
+    }
+    return lines;
+  }
+
+  /** Marks of the notches set by hand. */
+  function drawNotches(c: CanvasRenderingContext2D, w: number, h: number, top: number): void {
+    const below = top + app.scaleHeight();
+    for (const n of app.settings.notches) {
+      const [a, b] = [xOf(n.hz - n.width / 2), xOf(n.hz + n.width / 2)];
+      if (b < 0 || a > w) continue;
+      const width = Math.max(3, b - a);
+      const x = (a + b - width) / 2;
+      c.fillStyle = app.theme().ui.warn;
+      c.globalAlpha = 0.35;
+      c.fillRect(x, 0, width, top);
+      c.globalAlpha = 0.2;
+      c.fillRect(x, below, width, h);
+      c.globalAlpha = 1;
+      c.fillRect(Math.round(x), below - 4, Math.round(width), 4);
+    }
+  }
 
   function draw(): void {
     const { w, h, dpr } = size();
@@ -131,6 +273,8 @@ export function Waterfall(props: { app: App }) {
         c.fillText(`${db} dBFS`, 6, y);
       }
     }
+
+    if (app.running()) drawNotches(c, w, h, top);
 
     // Passband and dial line.
     const [a, b] = edges();
@@ -225,14 +369,20 @@ export function Waterfall(props: { app: App }) {
       c.fillStyle = marks.plain;
       c.fillRect(Math.round(hx), top + SCALE_HEIGHT, 1, h);
       c.globalAlpha = 1;
-      const text = formatHz(hzAt(hx));
-      const tw = c.measureText(text).width + 12;
+      const s = measured();
+      if (s) {
+        // Extent of the measured signal.
+        c.fillStyle = ui.text;
+        c.fillRect(xOf(s.lo), top - 3, Math.max(3, xOf(s.hi) - xOf(s.lo)), 3);
+      }
+      const lines = hoverLines(hx);
+      const tw = Math.max(...lines.map((t) => c.measureText(t).width)) + 12;
       const tx = Math.min(w - tw - 4, hx + 8);
       c.fillStyle = ui.raised;
-      c.fillRect(tx, top + SCALE_HEIGHT + 6, tw, 20);
+      c.fillRect(tx, top + SCALE_HEIGHT + 6, tw, 17 * lines.length + 3);
       c.fillStyle = ui.text;
       c.textAlign = 'left';
-      c.fillText(text, tx + 6, top + SCALE_HEIGHT + 16);
+      lines.forEach((t, k) => c.fillText(t, tx + 6, top + SCALE_HEIGHT + 16 + 17 * k));
     }
   }
 
@@ -245,8 +395,7 @@ export function Waterfall(props: { app: App }) {
     const font = FONTS[app.theme().font ?? 'normal'];
     const [zn, xn] = [near.z * box.z, near.x * box.x];
     const middle = project(0, 0, 0);
-    type P = [number, number];
-    const stroke = (colour: string, ...points: P[]) => {
+    const stroke = (colour: string, ...points: Point[]) => {
       c.strokeStyle = colour;
       c.lineWidth = 1;
       c.beginPath();
@@ -264,14 +413,6 @@ export function Waterfall(props: { app: App }) {
       c.fillStyle = colour;
       c.fillText(text, x, y);
       return true;
-    };
-    /** Tick from the floor's edge outwards, and the place for its label beyond the tick. */
-    const tick = (at: P, out: P, length: number, text: string): P => {
-      const d = Math.max(1, Math.hypot(out[0] - at[0], out[1] - at[1]));
-      const [dx, dy] = [(out[0] - at[0]) / d, (out[1] - at[1]) / d];
-      stroke(ui.dim, at, [at[0] + dx * length, at[1] + dy * length]);
-      const far = length + 5 + Math.abs(dx) * (c.measureText(text).width / 2) + Math.abs(dy) * 8;
-      return [at[0] + dx * far, at[1] + dy * far];
     };
     c.textAlign = 'center';
     c.textBaseline = 'middle';
@@ -297,13 +438,14 @@ export function Waterfall(props: { app: App }) {
     if (hx !== undefined) {
       const x = ((2 * hx) / w - 1) * box.x;
       const at = project(x, 0, zn);
-      const text = formatHz(hzAt(hx));
-      const [lx, ly] = tick(at, project(x, 0, 2 * zn), 12, text);
-      const half = c.measureText(text).width / 2 + 6;
+      const lines = hoverLines(hx);
+      const [lx, ly] = tick(c, ui.dim, at, project(x, 0, 2 * zn), 12, lines[0]);
+      const half = Math.max(...lines.map((t) => c.measureText(t).width)) / 2 + 6;
       const tx = Math.min(w - half - 2, Math.max(half + 2, lx));
+      const y0 = Math.min(ly, size().h - 17 * lines.length);
       c.fillStyle = ui.raised;
-      c.fillRect(tx - half, ly - 9, 2 * half, 19);
-      write(text, tx, ly, ui.text);
+      c.fillRect(tx - half, y0 - 9, 2 * half, 17 * lines.length + 2);
+      lines.forEach((t, k) => write(t, tx, y0 + 17 * k, ui.text));
     }
     const dx = xAt(s.dialHz);
     if (Math.abs(dx) <= box.x) {
@@ -319,16 +461,21 @@ export function Waterfall(props: { app: App }) {
     for (let f = Math.ceil(f0() / step) * step; f < f0() + app.view().span; f += step) {
       const x = xAt(f);
       const text = (f / 1000).toFixed(step < 100 ? 2 : step < 1000 ? 1 : 0);
-      write(text, ...tick(project(x, 0, zn), project(x, 0, 2 * zn), 12, text), ui.dim);
+      write(text, ...tick(c, ui.dim, project(x, 0, zn), project(x, 0, 2 * zn), 12, text), ui.dim);
     }
 
-    // Age in seconds along the side.
+    for (const n of s.notches) {
+      const x = xAt(n.hz);
+      if (Math.abs(x) <= box.x) stroke(ui.warn, project(x, 0.12 * box.y, zn), project(x, 0, zn), project(x, 0, 1.12 * zn));
+    }
+
+    // Age in seconds along the side, unless the clock is there.
     const rate = app.rate();
     const seconds = (ROWS_3D * Math.max(1024, Math.round(rate / s.rowsPerSecond))) / rate;
     const every = [1, 2, 5, 10, 20, 50].find((v) => seconds / v <= 5) ?? 100;
-    for (let t = every; t < seconds; t += every) {
+    for (let t = every; t < seconds && !s.timeScale; t += every) {
       const z = box.z * (1 - (2 * t) / seconds);
-      write(`−${t} s`, ...tick(project(xn, 0, z), project(2 * xn, 0, z), 6, `−${t} s`), ui.dim);
+      write(`−${t} s`, ...tick(c, ui.dim, project(xn, 0, z), project(2 * xn, 0, z), 6, `−${t} s`), ui.dim);
     }
 
     // Levels on a post at the free corner furthest from the middle.
@@ -414,7 +561,7 @@ export function Waterfall(props: { app: App }) {
     if (app.theme().font === 'retro') void document.fonts.load(FONTS.retro.axis).then(draw, () => {});
   });
 
-  type Drag = { kind: 'lo' | 'hi' | 'pan' | 'border' | 'range'; x: number; clientX: number; y: number; mid: number; trace: number; moved: boolean };
+  type Drag = { kind: 'lo' | 'hi' | 'pan' | 'border' | 'range' | 'notch'; notch: number; x: number; clientX: number; y: number; mid: number; trace: number; moved: boolean };
   let drag: Drag | undefined;
   /** Right button in the 3D view: the direction when it went down. */
   let rotation: { x: number; y: number; yaw: number; pitch: number; moved: boolean } | undefined;
@@ -441,6 +588,9 @@ export function Waterfall(props: { app: App }) {
     const c = cam();
     return c ? c.across(clientX - box.left, clientY - box.top) * size().w : clientX - box.left;
   }
+  /** Index of the notch under the pointer, or -1. */
+  const notchAt = (e: MouseEvent) =>
+    app.settings.notches.findIndex((n) => Math.abs(xOf(n.hz) - localX(e)) <= Math.max(reach(e).edge * 0.7, n.width / 2 / hzPerPx()));
   const inside = (x: number) => x >= 0 && x <= size().w;
   const isBorder = (e: MouseEvent) => !cam() && Math.abs(e.clientY - host.getBoundingClientRect().top - app.traceHeight()) <= reach(e).border;
 
@@ -484,8 +634,9 @@ export function Waterfall(props: { app: App }) {
         return;
       }
     }
-    const kind = isBorder(e) ? 'border' : e.shiftKey && !cam() ? 'range' : ((labelAt(e) ? undefined : edgeAt(e)) ?? 'pan');
-    drag = { kind, x, clientX: e.clientX, y: e.clientY, mid: app.view().mid, trace: app.traceHeight(), moved: false };
+    const notch = labelAt(e) || app.placing() || e.altKey ? -1 : notchAt(e);
+    const kind = isBorder(e) ? 'border' : e.shiftKey && !cam() ? 'range' : notch >= 0 ? 'notch' : ((labelAt(e) || app.placing() || e.altKey ? undefined : edgeAt(e)) ?? 'pan');
+    drag = { kind, notch, x, clientX: e.clientX, y: e.clientY, mid: app.view().mid, trace: app.traceHeight(), moved: false };
   }
 
   function move(e: PointerEvent): void {
@@ -511,8 +662,9 @@ export function Waterfall(props: { app: App }) {
       if (isTouch(e)) return;
       const border = !!app.running() && isBorder(e);
       setOnBorder(border);
+      setHoverY(e.clientY - host.getBoundingClientRect().top);
       setHover(app.running() && !border && inside(x) ? x : undefined);
-      setCursor(!app.running() ? 'default' : border ? 'ns-resize' : labelAt(e) ? 'pointer' : edgeAt(e) ? 'ew-resize' : 'crosshair');
+      setCursor(!app.running() ? 'default' : border ? 'ns-resize' : app.placing() ? 'copy' : labelAt(e) ? 'pointer' : notchAt(e) >= 0 || edgeAt(e) ? 'ew-resize' : 'crosshair');
       return;
     }
     if (drag.kind === 'border') {
@@ -524,6 +676,8 @@ export function Waterfall(props: { app: App }) {
     setHover(undefined);
     if (drag.kind === 'range') {
       setRange([drag.x, Math.max(0, Math.min(size().w, x))]);
+    } else if (drag.kind === 'notch') {
+      app.setSettings('notches', drag.notch, 'hz', Math.max(0, hzAt(x)));
     } else if (drag.kind === 'pan') {
       setCursor('grabbing');
       app.setView(drag.mid - (x - drag.x) * hzPerPx(), app.view().span);
@@ -548,10 +702,12 @@ export function Waterfall(props: { app: App }) {
     if (chosen && Math.abs(chosen[1] - chosen[0]) >= 8)
       app.setView((hzAt(chosen[0]) + hzAt(chosen[1])) / 2 - app.centre(), Math.abs(chosen[1] - chosen[0]) * hzPerPx());
     if (drag && drag.kind !== 'border' && !drag.moved) {
-      const { step } = app.settings;
       const b = labelAt(e);
-      if (b) app.recall(b);
-      else if (inside(localX(e))) app.tune(Math.round(hzAt(localX(e)) / step) * step);
+      const near = reach(e).snap * hzPerPx();
+      if (app.placing() || e.altKey) {
+        if (inside(localX(e))) void app.toggleNotch(hzAt(localX(e)), near / 2);
+      } else if (b) app.recall(b);
+      else if (inside(localX(e))) void app.tuneNear(hzAt(localX(e)), near);
     }
     drag = undefined;
     move(e);
@@ -575,6 +731,7 @@ export function Waterfall(props: { app: App }) {
   return (
     <div class="waterfall" ref={host}>
       <canvas ref={glCanvas} />
+      <canvas ref={times} aria-hidden="true" />
       <canvas
         ref={overlay}
         style={{ cursor: cursor() }}

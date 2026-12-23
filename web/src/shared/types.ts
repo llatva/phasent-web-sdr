@@ -1,8 +1,8 @@
 import type { Ring } from './ring';
 
-export type Mode = 'usb' | 'lsb' | 'cw' | 'am' | 'sam' | 'nfm';
+export type Mode = 'usb' | 'lsb' | 'cw' | 'am' | 'sam' | 'nfm' | 'data';
 /** Order matches `Mode` in crates/dsp/src/receiver.rs. */
-export const MODES: readonly Mode[] = ['usb', 'lsb', 'cw', 'am', 'sam', 'nfm'];
+export const MODES: readonly Mode[] = ['usb', 'lsb', 'cw', 'am', 'sam', 'nfm', 'data'];
 
 /** Slots of the shared Float64Array that workers and worklets report into. */
 export const Stat = {
@@ -27,7 +27,11 @@ export const Stat = {
   /** Signal view: carrier in Hz from the middle of the passband, and how well it is held, 0 to 1. */
   ScopeCarrier: 16,
   ScopeLock: 17,
-  COUNT: 18,
+  /** Time of the signal in ms since 1970, minus the computer's clock. Not 0 for recordings. */
+  Clock: 18,
+  /** Waterfall rows drawn so far. */
+  Rows: 19,
+  COUNT: 20,
 } as const;
 
 /** Values per frame of the signal-view ring; see crates/dsp/src/scope.rs. */
@@ -79,20 +83,28 @@ export interface DspParams {
   notch: boolean;
   /** Decode Morse to text; only works in CW. */
   cwDecode: boolean;
+  /** Decoder for data mode. `kind` as in `rx_set_digi`. */
+  digi: { kind: number; baud: number; shift: number };
+  /** Notches set by hand: distance from the stream's centre, and width. */
+  notches: { offset: number; width: number }[];
   shape: FilterShape;
   /** Signal view, or undefined while it is closed. */
   scope: { baud: number; order: number; fsk: boolean } | undefined;
 }
+
+/** As in crates/dsp-wasm. */
+export const MAX_NOTCHES = 16;
 
 export type DspMessage =
   | { type: 'start'; module: WebAssembly.Module; iq: Ring; audio: Ring; scope: Ring; stats: SharedArrayBuffer; rate: number; outRate: number; params: DspParams }
   | { type: 'params'; params: DspParams }
   | { type: 'stop' };
 
-/** DSP worker to main thread: newly decoded Morse, and the speed or 0. */
-export interface CwEvent {
+/** DSP worker to main thread: newly decoded text, the Morse speed or 0, and whether a digital signal is held. */
+export interface TextEvent {
   text: string;
   wpm: number;
+  locked: boolean;
 }
 
 export interface RenderConfig {
@@ -137,7 +149,31 @@ export type RenderMessage =
   | { type: 'config'; config: RenderConfig }
   | { type: 'size'; width: number; height: number; dpr: number }
   | { type: 'view'; f0: number; f1: number }
-  | { type: 'scene3d'; scene: Scene3d | null };
+  | { type: 'scene3d'; scene: Scene3d | null }
+  /** Find a signal near `hz`, up to `reach` away. `gap` is the widest silence inside one signal. All in Hz. */
+  | { type: 'find'; id: number; hz: number; reach: number; gap: number };
+
+/** A signal found in the spectrum. */
+export interface Signal {
+  /** Strongest point. */
+  hz: number;
+  /** Edges that hold 99 % of the power. */
+  lo: number;
+  hi: number;
+  /** Power of the whole signal in dBFS. */
+  level: number;
+  /** Signal-to-noise ratio in dB in 2.5 kHz. */
+  snr: number;
+}
+
+/** Render worker to main thread. */
+export type RenderEvent =
+  | { type: 'error'; message: string }
+  | { type: 'found'; id: number; signal?: Signal }
+  /** The history was cleared; it can hold this many rows. */
+  | { type: 'cleared'; capacity: number }
+  /** The first row of a second: its number in `Stat.Rows`, and its time in ms since 1970. */
+  | { type: 'second'; row: number; time: number };
 
 export type SourceMessage =
   | { type: 'generator'; iq: Ring; stats: SharedArrayBuffer; rate: number }
@@ -156,6 +192,8 @@ export interface WavInfo {
   frames: number;
   /** From the `auxi` chunk of SDR recordings. */
   centreHz?: number;
+  /** Start of the recording in ms since 1970. */
+  startMs?: number;
 }
 
 export type RecordKind = 'iq' | 'audio';

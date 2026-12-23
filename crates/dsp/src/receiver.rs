@@ -10,10 +10,11 @@ use crate::{
     blanker::Blanker,
     cw::CwDecoder,
     denoise::Denoiser,
+    digi::{Digi, DigiSpec},
     eq::Eq,
     fir::{ChannelFilter, Decimator, FilterSpec},
     frontend::FrontEnd,
-    notch::Notch,
+    notch::{ManualNotch, Notch},
     osc::Osc,
     resample::Resampler,
     scope::{Scope, ScopeSpec},
@@ -29,16 +30,18 @@ pub enum Mode {
     Am = 3,
     Sam = 4,
     Nfm = 5,
+    /// Digital modes: like CW, the dial is in the middle of the signal.
+    Data = 6,
 }
 
 impl Mode {
     pub fn from_u32(v: u32) -> Self {
-        [Mode::Usb, Mode::Lsb, Mode::Cw, Mode::Am, Mode::Sam, Mode::Nfm][v.min(5) as usize]
+        [Mode::Usb, Mode::Lsb, Mode::Cw, Mode::Am, Mode::Sam, Mode::Nfm, Mode::Data][v.min(6) as usize]
     }
 
     fn target_rate(self) -> f64 {
         match self {
-            Mode::Usb | Mode::Lsb | Mode::Cw => 11718.75,
+            Mode::Usb | Mode::Lsb | Mode::Cw | Mode::Data => 11718.75,
             _ => 23437.5,
         }
     }
@@ -96,15 +99,16 @@ impl Pll {
     }
 }
 
-/// The Morse decoder takes every fourth sample of the CW channel: its filter
-/// has already removed everything beyond 1 kHz.
-const CW_STEP: u32 = 4;
+/// The text decoders take every fourth sample of the CW and data channels:
+/// their filters have already removed everything beyond 1 kHz.
+const TEXT_STEP: u32 = 4;
 
 /// Everything that depends on the intermediate rate.
 struct Channel {
     rate: f64,
     decim: Decimator,
     filter: ChannelFilter,
+    manual: Vec<ManualNotch>,
     back: Osc,
     pll: Pll,
     notch: Notch,
@@ -144,11 +148,15 @@ pub struct Receiver {
     hang: u32,
     gate: f32,
     cw: Option<CwDecoder>,
+    digi: Option<(DigiSpec, Digi)>,
+    digi_range: (f64, f64),
+    /// Frequency from the centre of the I/Q stream, and width.
+    notches: Vec<(f64, f64)>,
     filter_spec: FilterSpec,
     scope: Option<Scope>,
-    cw_phase: u32,
+    text_phase: u32,
     /// Passband centre in the I/Q stream that the decoder last saw.
-    cw_centre: f64,
+    text_centre: f64,
 }
 
 /// Decimation factor and sample rate of a mode's channel filter.
@@ -164,6 +172,7 @@ impl Channel {
             rate: low,
             decim: Decimator::new(factor),
             filter: ChannelFilter::new(),
+            manual: Vec::new(),
             back: Osc::new(),
             pll: Pll::new(low),
             notch: Notch::new(low),
@@ -208,10 +217,13 @@ impl Receiver {
             hang: 0,
             gate: 1.0,
             cw: None,
+            digi: None,
+            digi_range: (0.0, 0.0),
+            notches: Vec::new(),
             filter_spec: FilterSpec::default(),
             scope: None,
-            cw_phase: 0,
-            cw_centre: 0.0,
+            text_phase: 0,
+            text_centre: 0.0,
         };
         r.apply_channel();
         r
@@ -230,8 +242,8 @@ impl Receiver {
     }
 
     fn apply_noise(&mut self) {
-        // In CW the wanted signal is itself a steady tone, and FM has no whistles.
-        self.ch.notch.set(self.notch_on && !matches!(self.mode, Mode::Cw | Mode::Nfm));
+        // In CW and data the wanted signal is itself a steady tone, and FM has no whistles.
+        self.ch.notch.set(self.notch_on && !matches!(self.mode, Mode::Cw | Mode::Data | Mode::Nfm));
         self.ch.denoise.set(self.reduction);
     }
 
@@ -263,16 +275,41 @@ impl Receiver {
     fn apply_osc(&mut self) {
         let centre = (self.lo + self.hi) / 2.0;
         self.osc.set_freq(-(self.offset + centre), self.rate);
-        let beat = if self.mode == Mode::Cw { self.pitch } else { 0.0 };
+        let beat = if matches!(self.mode, Mode::Cw | Mode::Data) { self.pitch } else { 0.0 };
         self.ch.back.set_freq(centre + beat, self.ch.rate);
+        let moved = self.offset + centre - self.text_centre;
+        self.text_centre = self.offset + centre;
         if let Some(cw) = &mut self.cw {
             cw.set_range(self.lo - centre, self.hi - centre, -centre);
-            let moved = self.offset + centre - self.cw_centre;
             if moved != 0.0 {
                 cw.shift(moved);
-                self.cw_centre = self.offset + centre;
             }
         }
+        if let Some((_, digi)) = &mut self.digi {
+            let range = (self.lo - centre, self.hi - centre);
+            if moved != 0.0 || range != self.digi_range {
+                self.digi_range = range;
+                digi.set_range(range.0, range.1, -centre);
+            }
+        }
+        self.apply_notches();
+    }
+
+    /// Keeps the state of notches that stay, so that moving one does not disturb the others.
+    fn apply_notches(&mut self) {
+        let centre = self.offset + (self.lo + self.hi) / 2.0;
+        self.ch.manual.resize_with(self.notches.len(), ManualNotch::new);
+        for (n, &(hz, width)) in self.ch.manual.iter_mut().zip(&self.notches) {
+            n.set(hz - centre, width, self.ch.rate);
+        }
+    }
+
+    /// Notches at fixed frequencies: distance from the centre of the I/Q
+    /// stream, and width between the points 3 dB down.
+    pub fn set_notches(&mut self, notches: &[(f64, f64)]) {
+        self.notches.clear();
+        self.notches.extend_from_slice(notches);
+        self.apply_notches();
     }
 
     /// Dial frequency relative to the centre of the I/Q stream.
@@ -304,14 +341,30 @@ impl Receiver {
     pub fn set_cw_decoder(&mut self, on: bool) {
         let on = on && self.mode == Mode::Cw;
         if on != self.cw.is_some() {
-            self.cw = on.then(|| CwDecoder::new(self.ch.rate / CW_STEP as f64));
-            self.cw_centre = self.offset + (self.lo + self.hi) / 2.0;
+            self.cw = on.then(|| CwDecoder::new(self.ch.rate / TEXT_STEP as f64));
             self.apply_osc();
         }
     }
 
-    pub fn take_cw_text(&mut self) -> String {
-        self.cw.as_mut().map(CwDecoder::take_text).unwrap_or_default()
+    /// Chooses the decoder for digital modes. It works in data mode only.
+    pub fn set_digi(&mut self, spec: Option<DigiSpec>) {
+        let spec = spec.filter(|_| self.mode == Mode::Data);
+        if spec != self.digi.as_ref().map(|d| d.0) {
+            self.digi = spec.map(|s| (s, Digi::new(s, self.ch.rate / TEXT_STEP as f64)));
+            self.digi_range = (0.0, 0.0);
+            self.apply_osc();
+        }
+    }
+
+    /// The digital decoder holds a signal.
+    pub fn digi_locked(&self) -> bool {
+        self.digi.as_ref().is_some_and(|d| d.1.locked())
+    }
+
+    /// Text from whichever decoder is on.
+    pub fn take_text(&mut self) -> String {
+        let cw = self.cw.as_mut().map(CwDecoder::take_text);
+        cw.or_else(|| self.digi.as_mut().map(|d| d.1.take_text())).unwrap_or_default()
     }
 
     pub fn cw_wpm(&self) -> f32 {
@@ -389,15 +442,18 @@ impl Receiver {
             let (i, q) = self.blanker.process(i, q);
             let (i, q) = self.osc.mix(i, q);
             let Some((i, q)) = ch.decim.push(i, q) else { continue };
-            let (i, q) = ch.filter.process(i, q);
+            let (i, q) = ch.manual.iter_mut().fold(ch.filter.process(i, q), |(i, q), n| n.process(i, q));
             if let Some(scope) = &mut self.scope {
                 scope.push(i, q);
             }
-            if let Some(cw) = &mut self.cw {
-                self.cw_phase += 1;
-                if self.cw_phase >= CW_STEP {
-                    self.cw_phase = 0;
+            self.text_phase += 1;
+            if self.text_phase >= TEXT_STEP {
+                self.text_phase = 0;
+                if let Some(cw) = &mut self.cw {
                     cw.push(i, q);
+                }
+                if let Some((_, digi)) = &mut self.digi {
+                    digi.push(i, q);
                 }
             }
             let p = i * i + q * q;
@@ -422,7 +478,7 @@ impl Receiver {
             let (i, q) = ch.back.mix(i, q);
             let mag = p.sqrt();
             let (x, level) = match self.mode {
-                Mode::Usb | Mode::Lsb | Mode::Cw => {
+                Mode::Usb | Mode::Lsb | Mode::Cw | Mode::Data => {
                     // Notched first, so that a whistle cannot hold the AGC down.
                     let (i, q) = ch.notch.process(i, q);
                     (i, (i * i + q * q).sqrt())
@@ -582,7 +638,7 @@ mod tests {
                 cis(7040.0, t, if down { 0.001 } else { 0.0 })
             });
             assert!(rx.cw_wpm() == 0.0 || (rx.cw_wpm() - 20.0).abs() < 1.0);
-            assert_eq!(rx.take_cw_text().trim(), "SOS SOS SOS", "{fs}");
+            assert_eq!(rx.take_text().trim(), "SOS SOS SOS", "{fs}");
             rx.set_mode(Mode::Usb, 200.0, 2800.0, 700.0);
             rx.set_cw_decoder(true);
             assert!(rx.cw.is_none());
@@ -753,5 +809,65 @@ mod tests {
         let secs = 938.0 * 1024.0 / FS; // whole blocks
         let n = run(&mut rx, FS, secs, |_| (0.0, 0.0)).len() as f64 * 2.0;
         assert!((n / (secs * OUT) - 1.005).abs() < 0.0001);
+    }
+
+    #[test]
+    fn manual_notch_removes_one_frequency() {
+        // Two tones 200 Hz apart in CW; the notch takes one of them.
+        let two = |t: f64| {
+            let (a, b) = (cis(10000.0, t, 0.01), cis(10200.0, t, 0.1));
+            (a.0 + b.0, a.1 + b.1)
+        };
+        let mut rx = usb(0.0, 0.0, false);
+        rx.set_mode(Mode::Cw, -250.0, 250.0, 700.0);
+        rx.set_notches(&[(10203.0, 60.0)]);
+        let a = run(&mut rx, FS, 3.0, two);
+        let (kept, gone) = (db(amp(&a, 700.0)), db(amp(&a, 900.0)));
+        assert!((kept + 40.0).abs() < 0.7 && gone < -20.0 - 30.0, "{kept} {gone}");
+        // It stays on its frequency when the dial moves, and the level follows.
+        rx.set_offset(10100.0);
+        let a = run(&mut rx, FS, 3.0, two);
+        assert!(db(amp(&a, 800.0)) < -50.0, "{}", db(amp(&a, 800.0)));
+        rx.set_notches(&[]);
+        assert!((db(amp(&run(&mut rx, FS, 2.0, two), 800.0)) + 20.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn synchronous_am_with_one_sideband() {
+        // A strong tone below the carrier, where only the lower sideband is.
+        let s = |t: f64| {
+            let (a, b) = (cis(10000.0, t, 0.02 * (1.0 + 0.5 * (TAU * 1000.0 * t).sin())), cis(10000.0 - 2500.0, t, 0.006));
+            (a.0 + b.0, a.1 + b.1)
+        };
+        for (lo, hi, clean) in [(-4500.0, 4500.0, false), (-100.0, 4500.0, true), (-4500.0, 100.0, false)] {
+            let mut rx = Receiver::new(FS, OUT);
+            rx.set_offset(10000.0);
+            rx.set_mode(Mode::Sam, lo, hi, 0.0);
+            let a = run(&mut rx, FS, 4.0, s);
+            let (wanted, whistle) = (db(amp(&a, 1000.0)), db(amp(&a, 2500.0)));
+            assert!(rx.sam_locked() && (whistle < wanted - 45.0) == clean, "{lo} {hi}: {wanted} {whistle}");
+        }
+    }
+
+    #[test]
+    fn data_mode_decodes_text() {
+        let bits = crate::digi::tests::varicode("CQ CQ DE TEST CQ CQ DE TEST ");
+        let mut states = vec![1.0f64];
+        bits.iter().for_each(|b| states.push(states.last().unwrap() * if *b { 1.0 } else { -1.0 }));
+        let mut rx = usb(0.0, 0.0, true);
+        rx.set_offset(-20010.0);
+        rx.set_mode(Mode::Data, -100.0, 100.0, 1000.0);
+        rx.set_digi(Some(DigiSpec::Psk { baud: 31.25 }));
+        run(&mut rx, FS, states.len() as f64 / 31.25 + 3.0, |t| {
+            let s = t * 31.25;
+            let w = (0.25 * TAU * s.fract()).cos().powi(2);
+            let at = |k: usize| states.get(k).copied().unwrap_or(0.0);
+            cis(-20000.0, t, 0.01 * (w * at(s as usize) + (1.0 - w) * at(s as usize + 1)))
+        });
+        let text = rx.take_text();
+        assert!(text.contains("CQ DE TEST CQ CQ DE TEST"), "{text:?}");
+        rx.set_mode(Mode::Usb, 200.0, 2800.0, 0.0);
+        rx.set_digi(Some(DigiSpec::Psk { baud: 31.25 }));
+        assert!(!rx.digi_locked());
     }
 }

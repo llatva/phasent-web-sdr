@@ -10,9 +10,17 @@ export const SIGNALS = { cw: -12_000, usb: 10_000, am: 25_000, nfm: -30_000, dri
 /** Symbol rates of the digital signals, and the frequency shift of the FSK in Hz. */
 export const DIGITAL = { bpsk: 31.25, qpsk: 500, fsk: 45.45, shift: 170 } as const;
 
-/** Random phase states with smooth transitions, like PSK31: no steps, so little bandwidth. */
-function createPsk(states: number, baud: number, rate: number, random: () => number): () => [number, number] {
-  const next = () => (2 * Math.PI * (Math.floor(random() * states) + 0.5)) / states;
+/** Text that the PSK31 and RTTY signals repeat. */
+export const DIGITAL_TEXT = 'CQ CQ DE DEMO ';
+const VARICODE: Record<string, string> = { C: '10101101', Q: '111011101', D: '10110101', E: '1110111', M: '10111011', O: '10101011', ' ': '1' };
+const BAUDOT: Record<string, number> = { C: 14, Q: 23, D: 9, E: 1, M: 28, O: 24, ' ': 4 };
+/** Each character ends with two zeros, and two more make a short pause. */
+const PSK_BITS = [...[...DIGITAL_TEXT].map((c) => `${VARICODE[c]}00`).join(''), 0, 0].map(Number);
+/** Start bit, five data bits and two stop bits. */
+const RTTY_BITS = [...DIGITAL_TEXT].flatMap((c) => [0, ...[0, 1, 2, 3, 4].map((k) => (BAUDOT[c] >> k) & 1), 1, 1]);
+
+/** Phase states with smooth transitions, like PSK31: no steps, so little bandwidth. */
+function createPsk(baud: number, rate: number, next: () => number): () => [number, number] {
   let [from, to, t] = [next(), next(), 0];
   return () => {
     t += baud / rate;
@@ -44,9 +52,11 @@ export function createGenerator(rate: number): (out: Float32Array, frames: numbe
   };
   let data = 99;
   const random = () => ((data = (Math.imul(data, 1664525) + 1013904223) >>> 0), data / 4294967296);
-  const bpsk = createPsk(2, DIGITAL.bpsk, rate, random);
-  const qpsk = createPsk(4, DIGITAL.qpsk, rate, random);
-  let [bit, bitTime, shift] = [1, 0, 0];
+  // In PSK31 a zero turns the phase over.
+  let [at, phase] = [0, Math.PI / 2];
+  const bpsk = createPsk(DIGITAL.bpsk, rate, () => (PSK_BITS[at++ % PSK_BITS.length] ? phase : (phase += Math.PI)));
+  const qpsk = createPsk(DIGITAL.qpsk, rate, () => (Math.PI / 2) * (Math.floor(random() * 4) + 0.5));
+  let [bit, bitTime, shift] = [0, 0, 1];
   return (out, frames) => {
     for (let k = 0; k < frames; k++, n++) {
       const t = n / rate;
@@ -72,8 +82,9 @@ export function createGenerator(rate: number): (out: Float32Array, frames: numbe
       modulated(turn(6, SIGNALS.bpsk), bpsk(), 0.004);
       modulated(turn(7, SIGNALS.qpsk), qpsk(), 0.006);
       bitTime += DIGITAL.fsk / rate;
-      if (bitTime >= 1) [bitTime, bit] = [bitTime - 1, random() < 0.5 ? -1 : 1];
-      shift += (bit - shift) * 0.004;
+      if (bitTime >= 1) [bitTime, bit] = [bitTime - 1, (bit + 1) % RTTY_BITS.length];
+      // Mark, the one, is the higher frequency.
+      shift += (2 * RTTY_BITS[bit] - 1 - shift) * 0.004;
       add(turn(8, SIGNALS.fsk + (DIGITAL.shift / 2) * shift), 0.004);
       out[2 * k] = i;
       out[2 * k + 1] = q;

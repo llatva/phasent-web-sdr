@@ -1,9 +1,12 @@
 import { Scene } from '../render/gl';
 import { instantiateDsp, type DspExports } from '../shared/dsp-module';
 import { RingReader } from '../shared/ring';
-import { Stat, type RenderConfig, type RenderMessage, type Scene3d } from '../shared/types';
+import { Stat, type RenderConfig, type RenderEvent, type RenderMessage, type Scene3d, type Signal } from '../shared/types';
 
 const BLOCK = 1024;
+/** Time constant of the average in which signals are found, and how much of the band around one gives its noise. */
+const MEAN_SECONDS = 0.7;
+const NOISE_HZ = 10_000;
 
 let canvas: OffscreenCanvas;
 let gl: WebGL2RenderingContext;
@@ -23,12 +26,25 @@ let dirty = true;
 let min = -120;
 let max = -60;
 let settled = false;
+/** Rows since the worker started, the last whole second marked, and the centre of the last row. */
+let rows = 0;
+let second = NaN;
+let centre = NaN;
+
+const post = (e: RenderEvent) => self.postMessage(e);
+
+/** Tells the page that the rows it knows are gone. */
+function cleared(): void {
+  second = NaN;
+  if (scene && config) post({ type: 'cleared', capacity: scene.capacity });
+}
 
 function buildScene(): void {
   scene = new Scene(gl);
   if (config) {
     scene.setFftSize(config.fftSize);
     scene.setGradient(config.gradient);
+    cleared();
   }
   dirty = true;
 }
@@ -42,6 +58,7 @@ function setConfig(next: RenderConfig): void {
     input = new Float32Array(dsp.memory.buffer, dsp.input_ptr(), BLOCK * 2);
     levels = new Uint8Array(dsp.memory.buffer, dsp.spec_levels(), next.fftSize * 2);
     scene?.setFftSize(next.fftSize);
+    cleared();
     settled = false;
   }
   scene?.setGradient(next.gradient);
@@ -63,8 +80,17 @@ function consume(): boolean {
     if (sinceRow < hop) continue;
     sinceRow -= hop;
     const t0 = performance.now();
-    dsp.spec_compute(config.averaging, config.peakHold ? 6 / config.rowsPerSecond : 100);
-    scene.addRow(levels, stats[Stat.CentreHz]);
+    if (centre !== stats[Stat.CentreHz]) dsp.spec_reset_mean();
+    centre = stats[Stat.CentreHz];
+    dsp.spec_compute(config.averaging, config.peakHold ? 6 / config.rowsPerSecond : 100, 1 - Math.exp(-hop / rate / MEAN_SECONDS));
+    scene.addRow(levels, centre);
+    stats[Stat.Rows] = ++rows;
+    // Samples still waiting are newer than this row.
+    const time = Date.now() + stats[Stat.Clock] - (1000 * iq.available()) / rate;
+    if (Math.floor(time / 1000) !== second) {
+      second = Math.floor(time / 1000);
+      post({ type: 'second', row: rows, time });
+    }
     if (config.autoRange) {
       const floor = dsp.spec_floor();
       const lo = floor - 4;
@@ -78,6 +104,16 @@ function consume(): boolean {
     added = true;
   }
   return added;
+}
+
+function find(m: Extract<RenderMessage, { type: 'find' }>): Signal | undefined {
+  if (!config || !iq || centre !== stats[Stat.CentreHz]) return undefined;
+  const bin = rate / config.fftSize;
+  const zero = centre - rate / 2;
+  const at = dsp.spec_find((m.hz - zero) / bin, m.reach / bin, m.gap / bin, NOISE_HZ / bin);
+  if (!at) return undefined;
+  const [peak, lo, hi, level, noise] = new Float64Array(dsp.memory.buffer, at, 5);
+  return { hz: zero + peak * bin, lo: zero + lo * bin, hi: zero + hi * bin, level, snr: level - noise - 10 * Math.log10(2500 / bin) };
 }
 
 let frames = 0;
@@ -133,7 +169,7 @@ async function init(m: Extract<RenderMessage, { type: 'init' }>): Promise<void> 
 // Messages are handled strictly in order, also while initialising.
 let queue: Promise<void> = Promise.resolve();
 self.onmessage = (ev: MessageEvent<RenderMessage>) => {
-  queue = queue.then(() => handle(ev.data)).catch((e) => self.postMessage({ type: 'error', message: String(e?.message ?? e) }));
+  queue = queue.then(() => handle(ev.data)).catch((e) => post({ type: 'error', message: String(e?.message ?? e) }));
 };
 
 async function handle(m: RenderMessage): Promise<void> {
@@ -147,6 +183,7 @@ async function handle(m: RenderMessage): Promise<void> {
       sinceRow = -(config?.fftSize ?? 0);
       settled = false;
       scene?.clear();
+      cleared();
       dsp.spec_reset_trace();
       break;
     case 'config':
@@ -157,6 +194,8 @@ async function handle(m: RenderMessage): Promise<void> {
       canvas.height = m.height;
       dpr = m.dpr;
       break;
+    case 'find':
+      return post({ type: 'found', id: m.id, signal: find(m) });
     case 'scene3d':
       scene3d = m.scene;
       if (!scene3d) scene?.release3d();

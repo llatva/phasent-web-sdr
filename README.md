@@ -12,10 +12,12 @@ All signal processing runs on your computer (inside web browser); the server onl
 - Spectrum and waterfall drawn with WebGL, each half of the plot unless you move the border
 - 3D view of the spectrum over time, which you can turn and zoom
 - USB, LSB, CW, AM, synchronous AM and narrow FM
-- Morse decoder, 5 to 60 words per minute
+- Morse, RTTY and PSK31 decoded to text
+- Clicks snap to signals, and the level, signal-to-noise ratio and width of the signal at the pointer are shown
+- UTC time scale beside the waterfall
 - Channel filter with selectable window function, stopband and transition width, and a plot of its response
 - Constellation, phasor and eye diagram of the filtered signal, with symbol timing and carrier recovery
-- Noise reduction, noise blanker, automatic notch, equaliser and squelch
+- Noise reduction, noise blanker, automatic and hand-placed notches, equaliser and squelch
 - Works with the PhasentRX or any receiver that delivers I/Q to a stereo sound card input
 - Tuning over USB or CAT, and gain control of the PhasentRX
 - I/Q and audio recording, and playback of I/Q recordings
@@ -49,7 +51,13 @@ Choose **Custom** under **Radio**, on the start page or in the **Radio** section
 | Tuning: CAT, serial | For radios with the `FA` frequency command, as used by Kenwood, Elecraft and newer Yaesu models. The app tunes the radio and follows its dial |
 | Dial − LO | With CAT: how far the dial is above the middle of the I/Q signal, often 0 |
 
-If signals are not where they should be, enter the oscillator's error under **Correction (ppm)** in the **Radio** section. If strong signals leave a weak mirror image on the other side of the centre, turn off the automatic I/Q balance there and adjust **Q level** and **Q phase** until the image disappears.
+If signals are not where they should be, correct the oscillator's error:
+
+1. Tune to a station whose carrier frequency you know, such as a time signal or a broadcast station, in AM or CW mode.
+2. Choose **Calibrate to a carrier…** in the **Radio** section.
+3. Enter the station's true frequency and choose **Set**. This fills in **Correction (ppm)**, which you can also change by hand.
+
+If strong signals leave a weak mirror image on the other side of the centre, turn off the automatic I/Q balance there and adjust **Q level** and **Q phase** until the image disappears.
 
 If signals appear mirrored around the centre, turn on **Swap I and Q** in the **Radio** section.
 
@@ -60,6 +68,8 @@ On Linux, your user needs access to the serial port (usually the `dialout` group
 | Action | How |
 |---|---|
 | Tune | Click the waterfall, Shift + scroll, or arrow keys (Shift for 10 steps) |
+| Tune exactly to a signal | Click near it: in every mode except USB and LSB the dial goes to the carrier or the middle of the signal. `Z` or **Zero beat** does the same for the signal you hear. To turn it off, clear **Snap clicks to signals** under **Radio** |
+| Measure a signal | Rest the pointer on it; see below |
 | Set the frequency | Scroll or click a digit; double-click or type to enter kHz |
 | Zoom | Scroll, the − and + buttons on the waterfall, or keys `+` and `-`; Shift + drag zooms to a range, **Full** or `0` shows everything |
 | Pan | Drag |
@@ -70,12 +80,15 @@ On Linux, your user needs access to the serial port (usually the `dialout` group
 | See the spectrum in 3D | **3D** on the waterfall, or `D`; the button becomes **2D** and takes you back. See below |
 | Look at a digital signal | **Signal view** on the waterfall, or `S`; see below |
 | Change band | The MHz buttons above the spectrum; greyed out until the app controls a radio |
-| Mode, mute | `1`–`6`, `M`; rest the pointer on a mode to see what it is for |
+| Mode, mute | `1`–`7`, `M`; rest the pointer on a mode to see what it is for |
 | Show or hide the panels | **« Receiver** and **View »** in the top row, or `R` receiver (left), `V` view (right), `P` both |
 | Resize the panels or the spectrum | Drag the border; all the way to the edge hides it, double-click resets it. The spectrum keeps its share when the window changes; on a phone it starts lower than half |
 | Bookmark | `B`, or **Bookmarks** on the left; click its label in the spectrum to return |
-| Reduce noise | **Noise** on the left: noise reduction for hiss, blanker for clicks, notch for whistles |
+| Reduce noise | **Noise** on the left: noise reduction for hiss, blanker for clicks, **Automatic notch** for whistles in voice and AM |
+| Remove one whistle | `N` or **Add notch**, then click the whistle; or Alt + click. Drag the notch to move it, and set its width or remove it under **Noise**. Works in every mode |
+| Avoid interference beside an AM station | Choose SAM, then **Lower** or **Upper** under **Sideband** |
 | Read Morse | Choose CW and tune to a signal; the text appears at the bottom of the waterfall. Turn it off with **Decode Morse** under **Filter** |
+| Read RTTY or PSK31 | Choose DATA and click the signal; see below |
 | Record | **Record** on the left, I/Q or audio, into a folder you choose |
 | See all shortcuts | `?`, or **Shortcuts** at the bottom right |
 | Make a theme | **Theme** on the right, then **Customise**; colours and font can be changed |
@@ -86,6 +99,29 @@ I/Q recordings are stereo WAV files, I left and Q right. A name containing the f
 
 The band markers are for orientation; national rules differ.
 
+### Time scale and measurements
+
+The times beside the waterfall are in UTC, also in the 3D view. When a recording is played they show when it was made, or the position from its start if the file does not say. The label at the pointer gives the time of the row under it.
+
+Rest the pointer on a signal to see:
+
+- **Peak**: the exact frequency of its strongest part
+- **Level** in dBFS, for the whole signal
+- **S/N**: signal-to-noise ratio, with the noise in 2.5 kHz. This is the usual reference for digital modes, so narrow signals can be readable below 0 dB
+- **Width**, which holds 99 % of the power
+
+To turn these off, clear **Time scale** or **Measure the signal at the pointer** under **Display**.
+
+### RTTY and PSK31
+
+1. Choose **DATA**, or press `7`.
+2. Under **Filter**, choose the **Decoder**. Amateur RTTY is nearly always **RTTY 45, shift 170**; some weather and press stations use **RTTY 50, shift 450**.
+3. Click the signal. The dial shows the middle of the signal, not one of its tones. The text appears at the bottom of the waterfall, and the word **locked** shows that the decoder follows the signal.
+
+If a strong RTTY signal gives only nonsense, try **Reverse**: some stations send with the two tones swapped.
+
+To try it, start the demo signals and tune to PSK31 at 14,095 kHz or RTTY at 14,081.5 kHz.
+
 ### 3D view
 
 ![Signals as ridges in a landscape, with frequency along the front edge and time going back](docs/view-3d.png)
@@ -93,7 +129,8 @@ The band markers are for orientation; national rules differ.
 The view fills the area of the spectrum and the waterfall. Frequency runs along the front edge, the newest spectrum is in front and older ones move back, and height and colour show the level.
 
 - **Rotate** by dragging with the right mouse button, or with Ctrl + drag. Double-click with the right button to reset the direction.
-- **Tune, pan and zoom** as in the flat view, except Shift + drag. A line on the surface shows the frequency that a click will tune to. It follows the floor below the pointer, so to tune to a tall signal, point at its foot rather than its top.
+- **Look closer at an area** by scrolling with the pointer on it, then drag with the left button to pan. **Full** or `0` shows everything again. A short guide in the corner lists the controls until you close it.
+- **Tune** with a click. A line on the surface shows the frequency that a click will tune to. It follows the floor below the pointer, so to tune to a tall signal, point at its foot rather than its top.
 
 The view shows the last 320 rows, about 11 seconds at 30 rows per second. A lower **Speed** under **Display** shows a longer time.
 
@@ -113,7 +150,7 @@ The view shows the signal after the channel filter, so the filter's edges and sh
 | Phasor | The signal as an arrow with its length and angle, and the path it has taken |
 | Eye | Pairs of symbols on top of each other: the more open the eye, the safer the reading |
 
-The timing follows the changes in level that shaped signals such as PSK31 have. The demo signals include BPSK at 14,095 kHz (31.25 symbols/s), QPSK at 14,104 kHz (500) and FSK at 14,081.5 kHz (45.45, shift 170 Hz). The view does not decode text.
+The timing follows the changes in level that shaped signals such as PSK31 have. The demo signals include PSK31, which is BPSK, at 14,095 kHz (31.25 symbols/s), QPSK at 14,104 kHz (500) and RTTY, which is FSK, at 14,081.5 kHz (45.45, shift 170 Hz). To read their text, use DATA mode.
 
 ### Use it without internet
 

@@ -22,9 +22,12 @@ export interface DspExports {
   rx_level(): number;
   rx_flags(): number;
   rx_set_cw_decoder(on: number): void;
-  rx_cw_text(): number;
-  rx_cw_text_ptr(): number;
+  rx_text(): number;
+  rx_text_ptr(): number;
   rx_cw_wpm(): number;
+  rx_set_digi(kind: number, baud: number, shift: number): void;
+  rx_notches_ptr(): number;
+  rx_set_notches(count: number): void;
   rx_set_filter(window: number, stopDb: number, transition: number): void;
   filter_response(rate: number, mode: number, width: number, window: number, stopDb: number, transition: number, span: number, points: number): number;
   rx_set_scope(on: number, baud: number, order: number, fsk: number): void;
@@ -34,7 +37,9 @@ export interface DspExports {
   rx_scope_lock(): number;
   spec_init(n: number): void;
   spec_feed(frames: number, gain: number, phase: number): void;
-  spec_compute(avg: number, decay: number): void;
+  spec_compute(avg: number, decay: number, mean: number): void;
+  spec_reset_mean(): void;
+  spec_find(at: number, reach: number, gap: number, far: number): number;
   spec_levels(): number;
   spec_floor(): number;
   spec_columns(start: number, end: number, width: number): number;

@@ -32,10 +32,10 @@ export function Slider(props: {
   );
 }
 
-export function Check(props: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+export function Check(props: { label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; title?: string }) {
   return (
-    <label class="check">
-      <input type="checkbox" checked={props.checked} onChange={(e) => props.onChange(e.currentTarget.checked)} />
+    <label class="check" classList={{ dim: props.disabled }} title={props.title}>
+      <input type="checkbox" disabled={props.disabled} checked={props.checked} onChange={(e) => props.onChange(e.currentTarget.checked)} />
       <span>{props.label}</span>
     </label>
   );

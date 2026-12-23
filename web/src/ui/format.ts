@@ -1,6 +1,6 @@
 import type { Mode } from '../shared/types';
 
-export const MODE_NAMES: Record<Mode, string> = { usb: 'USB', lsb: 'LSB', cw: 'CW', am: 'AM', sam: 'SAM', nfm: 'FM' };
+export const MODE_NAMES: Record<Mode, string> = { usb: 'USB', lsb: 'LSB', cw: 'CW', am: 'AM', sam: 'SAM', nfm: 'FM', data: 'DATA' };
 
 export const MODE_HELP: Record<Mode, { name: string; use: string }> = {
   usb: { name: 'Upper sideband', use: 'Voice above 10 MHz, and most digital modes' },
@@ -9,6 +9,7 @@ export const MODE_HELP: Record<Mode, { name: string; use: string }> = {
   am: { name: 'Amplitude modulation', use: 'Broadcast stations and aircraft' },
   sam: { name: 'Synchronous AM', use: 'AM with less distortion when the signal fades' },
   nfm: { name: 'Narrow FM', use: 'Repeaters and local voice contacts' },
+  data: { name: 'Digital modes', use: 'RTTY and PSK31, decoded into text' },
 };
 
 /** 14074000 -> "14.074.000". */

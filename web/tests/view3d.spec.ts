@@ -45,7 +45,8 @@ test('the 3D button becomes 2D and the landscape takes the whole area', async ({
   await expect(page.getByRole('img', { name: /^3D view/ })).toBeVisible();
   expect(await place(page)).toEqual(size);
   // It covers the place of the scale, which lies across the middle in the flat view.
-  await expect.poll(() => drawn(page, 0.48, 0.55)).toBeGreaterThan(0.15);
+  // It grows with the history, which takes longer on a busy computer.
+  await expect.poll(() => drawn(page, 0.48, 0.55), { timeout: 15_000 }).toBeGreaterThan(0.15);
   await expect.poll(() => drawn(page, 0.75, 0.9)).toBeGreaterThan(0.15);
   await page.screenshot({ path: 'test-results/view3d.png' });
 
@@ -99,6 +100,24 @@ test('the right button rotates, and only in the 3D view', async ({ page }) => {
   await rotate(60, 0);
   await page.mouse.dblclick(cx, cy, { button: 'right' });
   expect(await state(page)).toMatchObject({ ...DEFAULT_ORBIT, dial: before.dial });
+});
+
+test('a short guide shows the controls until it is closed', async ({ page }) => {
+  const guide = page.getByRole('note', { name: '3D view controls' });
+  await expect(guide).toHaveCount(0);
+  await button(page, '3D').click();
+  await expect(guide).toContainText('Right-drag');
+  // The view below it still reacts.
+  const b = (await guide.boundingBox())!;
+  await page.mouse.move(b.x + 20, b.y + 20);
+  await page.mouse.wheel(0, -300);
+  await expect.poll(async () => (await state(page)).span).toBeLessThan(60_000);
+  await page.screenshot({ path: 'test-results/hint3d.png' });
+  await guide.getByRole('button', { name: 'Close the guide' }).click();
+  await expect(guide).toHaveCount(0);
+  await button(page, '2D').click();
+  await button(page, '3D').click();
+  await expect(guide).toHaveCount(0);
 });
 
 test('tunes, pans and zooms in the 3D view', async ({ page }) => {

@@ -116,6 +116,8 @@ test('tap tunes, drag pans, two fingers zoom', async ({ page, context }) => {
 test('two fingers rotate and zoom the 3D view', async ({ page, context }) => {
   await demo(page);
   await page.getByRole('button', { name: '3D', exact: true }).tap();
+  await expect(page.getByRole('note', { name: '3D view controls' })).toContainText('Two fingers');
+  expect(await outside(page)).toEqual([]);
   const box = (await page.locator('.waterfall').boundingBox())!;
   const view = () => page.evaluate(() => ({ ...phasent.view(), yaw: phasent.settings.orbitYaw, pitch: phasent.settings.orbitPitch, dial: phasent.settings.dialHz }));
   const before = await view();
