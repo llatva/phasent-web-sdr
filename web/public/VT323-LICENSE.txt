@@ -1,4 +1,4 @@
-This is a modified version of VT323, widened for the Phasent web SDR.
+This is a modified version of VT323, widened for the Phasent web-browser SDR.
 
 Copyright 2011, The VT323 Project Authors (peter.hull@oikoi.com)
 

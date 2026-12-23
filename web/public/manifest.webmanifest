@@ -1,5 +1,5 @@
 {
-  "name": "Phasent web SDR",
+  "name": "Phasent web-browser SDR",
   "short_name": "Phasent SDR",
   "description": "Software-defined radio receiver for the PhasentRX and other sound card SDRs.",
   "id": "./",

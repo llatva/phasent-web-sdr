@@ -391,7 +391,7 @@ for (const font of ['system-ui', "'DejaVu Sans', Verdana"]) test(`the top row sh
   await page.evaluate((f) => document.documentElement.style.setProperty('--sans', f), font);
   const title = page.locator('.title');
   const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
-  await expect(title).toHaveText(`Phasent web SDR (by OH3HZB) v${version}`);
+  await expect(title).toHaveText(`Phasent web-browser SDR v${version}`);
   const height = async () => (await page.locator('.bar').boundingBox())!.height;
   const before = await height();
   await demo(page);
@@ -649,7 +649,7 @@ test('screenshots', async ({ page }) => {
 });
 
 test('mode tooltips, panel arrows and the list of shortcuts', async ({ page }) => {
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Phasent web SDR by OH3HZB\s*Version \d+\.\d+\.\d+/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Phasent web-browser SDR by OH3HZB\s*Version \d+\.\d+\.\d+/);
   const sam = page.getByRole('radio', { name: 'SAM', exact: true });
   const tip = sam.locator('.tip');
   await expect(tip).toBeHidden();
@@ -680,5 +680,5 @@ test('mode tooltips, panel arrows and the list of shortcuts', async ({ page }) =
   await expect(list).toBeHidden();
 
   await demo(page);
-  await expect(page).toHaveTitle('14.110.000 USB – Phasent web SDR');
+  await expect(page).toHaveTitle('14.110.000 USB – Phasent web-browser SDR');
 });

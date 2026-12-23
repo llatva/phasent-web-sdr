@@ -52,6 +52,6 @@ if (!conditions) throw new Error('The MIT text of rustfft has an unexpected form
 add('Rust standard library, with dlmalloc, hashbrown, libm and compiler-builtins', 'MIT OR Apache-2.0', `Copyright (c) The Rust Project Contributors\n\n${conditions}`);
 
 const line = `\n\n${'='.repeat(72)}\n\n`;
-writeFileSync(join(web, 'public/THIRD-PARTY-NOTICES.txt'), `Phasent web SDR includes the following software and font.${line}${parts.join(line)}\n`);
+writeFileSync(join(web, 'public/THIRD-PARTY-NOTICES.txt'), `Phasent web-browser SDR includes the following software and font.${line}${parts.join(line)}\n`);
 copyFileSync(join(root, 'LICENSE'), join(web, 'public/LICENSE.txt'));
 console.log(`Licence notices: ${parts.length} packages`);

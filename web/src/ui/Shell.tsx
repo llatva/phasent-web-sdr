@@ -17,7 +17,7 @@ import { Waterfall } from './Waterfall';
 
 /** From package.json, filled in by Vite. */
 declare const __VERSION__: string;
-const NAME = 'Phasent web SDR';
+const NAME = 'Phasent web-browser SDR';
 
 export function Shell(props: { app: App }) {
   const app = props.app;
@@ -184,9 +184,9 @@ export function Shell(props: { app: App }) {
 
 function Title() {
   return (
-    <div class="title" title={`Phasent web SDR (by OH3HZB) v${__VERSION__}`}>
+    <div class="title" title={`Phasent web-browser SDR (by OH3HZB) v${__VERSION__}`}>
       <span>
-      Phasent web SDR (by OH3HZB) <small>v{__VERSION__}</small>
+      Phasent web-browser SDR <small>v{__VERSION__}</small>
       </span>
     </div>
   );
