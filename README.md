@@ -12,6 +12,8 @@ All signal processing runs on your computer (inside web browser); the server onl
 - Spectrum and waterfall drawn with WebGL, each half of the plot unless you move the border
 - USB, LSB, CW, AM, synchronous AM and narrow FM
 - Morse decoder, 5 to 60 words per minute
+- Channel filter with selectable window function, stopband and transition width, and a plot of its response
+- Constellation, phasor and eye diagram of the filtered signal, with symbol timing and carrier recovery
 - Noise reduction, noise blanker, automatic notch, equaliser and squelch
 - Works with the PhasentRX or any receiver that delivers I/Q to a stereo sound card input
 - Tuning over USB or CAT, and gain control of the PhasentRX
@@ -34,7 +36,7 @@ make dev         # then open http://localhost:5173 in Chrome, Edge or Chromium
 
 **Demo signals** works without a radio. With a PhasentRX, **Connect PhasentRX** asks for the radio's serial port, then for audio input.
 
-### Another I/Q receiver
+### Other I/Q receiver
 
 Choose **Custom** under **Radio**, on the start page or in the **Radio** section on the left. The settings are remembered.
 
@@ -63,6 +65,8 @@ On Linux, your user needs access to the serial port (usually the `dialout` group
 | On a touch screen | Tap to tune, drag to pan, pinch to zoom; tap the frequency to type it in kHz |
 | Change the filter | Drag the passband edges in the spectrum |
 | Choose a filter width | The buttons under **Filter**; `F` steps to the next wider one |
+| Design the filter | **Filter design** on the left: window, stopband (Kaiser only) and transition width |
+| Look at a digital signal | **Signal view** on the waterfall, or `S`; see below |
 | Change band | The MHz buttons above the spectrum; greyed out until the app controls a radio |
 | Mode, mute | `1`–`6`, `M`; rest the pointer on a mode to see what it is for |
 | Show or hide the panels | **« Receiver** and **View »** in the top row, or `R` receiver (left), `V` view (right), `P` both |
@@ -79,6 +83,24 @@ The bottom row shows whether reception works. **IQ** is the sample stream and **
 I/Q recordings are stereo WAV files, I left and Q right. A name containing the frequency, such as `band_7050000Hz.wav`, sets the scale; the app's own recordings also carry it inside the file. Recordings are only saved when they are stopped, so do not close the tab first.
 
 The band markers are for orientation; national rules differ.
+
+### Signal view
+
+![Four clusters of points beside the waterfall, one for each phase of a QPSK signal](docs/signal-view.png)
+
+The view shows the signal after the channel filter, so the filter's edges and shape decide what you see.
+
+1. Tune so that the dashed line, the middle of the passband, is in the middle of the signal, and make the filter a little wider than the signal. CW mode is handy for narrow signals, because its passband is centred on the dial.
+2. Enter the symbols per second, for example 31.25 for PSK31 or 45.45 for RTTY.
+3. For phase-shift keying choose BPSK, QPSK or 8PSK under **Carrier recovery**. Without it, a small tuning error makes the points turn into a ring. For frequency-shift keying set **Signal** to **Frequency (FSK)** and use the eye diagram.
+
+| Diagram | Shows |
+|---|---|
+| Constellation | I against Q at the middle of each symbol: tight clusters mean a clean signal |
+| Phasor | The signal as an arrow with its length and angle, and the path it has taken |
+| Eye | Pairs of symbols on top of each other: the more open the eye, the safer the reading |
+
+The timing follows the changes in level that shaped signals such as PSK31 have. The demo signals include BPSK at 14,095 kHz (31.25 symbols/s), QPSK at 14,104 kHz (500) and FSK at 14,081.5 kHz (45.45, shift 170 Hz). The view does not decode text.
 
 ### Use it without internet
 

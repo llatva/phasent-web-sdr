@@ -4,7 +4,7 @@ import { createStore, reconcile, unwrap } from 'solid-js/store';
 import { Engine } from './engine';
 import { LO_OFFSET_HZ, PHASENT_USB, Radio, TUNING_RANGE, type RadioEvent } from './radio/serial';
 import { bandsIn, type Band } from './settings/bands';
-import { AGC_MS, BLANKER, filterPresets, load, MIN_WIDTH, EDGE_LIMIT, maxWidth, save, SQUELCH_OFF, type Bookmark, type RadioKind, type Settings } from './settings/settings';
+import { AGC_MS, BLANKER, filterPresets, load, MIN_WIDTH, EDGE_LIMIT, maxWidth, save, SQUELCH_OFF, type Bookmark, type RadioKind, type Settings, WINDOWS } from './settings/settings';
 import { applyTheme, findTheme, gradientTexture, isPredefined, rgb, type Theme } from './settings/themes';
 import { Stat, type CwEvent, type DspParams, type Mode, type RecordKind } from './shared/types';
 import { MODE_NAMES } from './ui/format';
@@ -129,6 +129,13 @@ function createApp() {
   }
   const filter = () => settings.filters[settings.mode];
 
+  const shape = () => ({
+    window: Object.keys(WINDOWS).indexOf(settings.filterWindow),
+    stopDb: settings.filterStopDb,
+    transition: settings.filterTransition,
+  });
+  const filterDesign = () => ({ ...shape(), rate: rate(), mode: settings.mode, width: filter().hi - filter().lo });
+
   const params = (): DspParams => ({
     offset: settings.dialHz - centre(),
     mode: settings.mode,
@@ -147,6 +154,10 @@ function createApp() {
     reductionDb: settings.reductionDb,
     notch: settings.notch,
     cwDecode: settings.cwDecode,
+    shape: shape(),
+    scope: settings.scopeOpen
+      ? { baud: settings.scopeBaud, order: settings.scopeSignal === 'fm' ? 0 : settings.scopeCarrier, fsk: settings.scopeSignal === 'fm' }
+      : undefined,
   });
 
   function setCentre(hz: number): void {
@@ -314,7 +325,7 @@ function createApp() {
     }
   }
 
-  const demo = () => start('generator', 'Demo signals', () => engine.startGenerator(params(), settings.outputDevice), () => GENERATOR_CENTRE);
+  const demo = () => start('generator', 'Demo signals', () => engine.startGenerator(settings.outputDevice), () => GENERATOR_CENTRE);
 
   function openFile(file: File): Promise<void> {
     lastFile = file;
@@ -325,7 +336,7 @@ function createApp() {
       async () => {
         const info = await readWavInfo(file);
         hz = info.centreHz ?? hz;
-        return engine.startFile(file, info, settings.swapIq, params(), settings.outputDevice);
+        return engine.startFile(file, info, settings.swapIq, settings.outputDevice);
       },
       () => hz,
     );
@@ -348,20 +359,20 @@ function createApp() {
     if (custom()) {
       const name = settings.customInput;
       const input: AudioInput = { name: `“${name}”`, matches: (label) => label === name, rate: settings.customRate, zerosAreLoss: false };
-      await start('audio', 'Sound card', () => engine.startAudio(input, settings.swapIq, params(), settings.outputDevice),
+      await start('audio', 'Sound card', () => engine.startAudio(input, settings.swapIq, settings.outputDevice),
         radioHz === undefined || fixed() ? () => radioCentre(settings.dialHz) : undefined);
       if (warning && !message()) setMessage(warning);
       return;
     }
     const bulk = await engine.knownBulkDevice();
-    if (bulk) await start('bulk', 'Bulk USB', () => engine.startBulk(bulk, settings.swapIq, params(), settings.outputDevice));
-    else await start('audio', 'USB audio', () => engine.startAudio(PHASENT_INPUT, settings.swapIq, params(), settings.outputDevice));
+    if (bulk) await start('bulk', 'Bulk USB', () => engine.startBulk(bulk, settings.swapIq, settings.outputDevice));
+    else await start('audio', 'USB audio', () => engine.startAudio(PHASENT_INPUT, settings.swapIq, settings.outputDevice));
     if (warning && !message()) setMessage(warning);
   }
 
   const connectBulk = () =>
     start('bulk', 'Bulk USB', async () =>
-      engine.startBulk(await engine.requestBulkDevice(), settings.swapIq, params(), settings.outputDevice));
+      engine.startBulk(await engine.requestBulkDevice(), settings.swapIq, settings.outputDevice));
 
   async function stop(): Promise<void> {
     await engine.stop();
@@ -569,7 +580,7 @@ function createApp() {
     settings, setSettings, running, busy, message, setMessage, radioOn, radioHeard, cwText, cwWpm, clearCwText: () => setCwText(''), muted, setMuted, centre, view, setView, zoom, engine,
     recording, recorded, folder, chooseFolder, record, stopRecording: () => engine.stopRecording(),
     addBookmark, recall, removeBookmark, renameBookmark, theme, addTheme, editTheme, removeTheme, scaleHeight, setPlotHeight, maxTrace, sharedHeight, traceHeight, setTraceHeight,
-    rate, filter, tune, retune, setMode, setFilter, applyPreset, nextPreset, bands, bandNow, goBand, setCorrection, setAutoBalance, setGain, setSwap, replaceSettings, setRadioKind, setCustom, setCustomCentre, setCustomOffset, choosePort, custom, fixed, demo, openFile, connect, connectBulk, stop,
+    rate, filter, filterDesign, tune, retune, setMode, setFilter, applyPreset, nextPreset, bands, bandNow, goBand, setCorrection, setAutoBalance, setGain, setSwap, replaceSettings, setRadioKind, setCustom, setCustomCentre, setCustomOffset, choosePort, custom, fixed, demo, openFile, connect, connectBulk, stop,
     /** Tells the app what the dial shows when there is no serial link. */
     setRadioDial: (hz: number) => batch(() => { setCentre(radioCentre(hz)); setSettings('dialHz', hz); }),
   };

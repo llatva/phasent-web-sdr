@@ -8,6 +8,7 @@ const KEYS: [string, string][] = [
   ['M', 'Mute'],
   ['+ −', 'Zoom in or out'],
   ['0', 'Show the whole band'],
+  ['S', 'Signal view: constellation, phasor, eye'],
   ['B', 'Add a bookmark'],
   ['R', 'Receiver panel (left)'],
   ['V', 'View panel (right)'],

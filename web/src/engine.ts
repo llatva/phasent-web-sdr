@@ -1,8 +1,8 @@
 /** Owns the audio contexts, workers and shared buffers. No UI state. */
 import { PHASENT_USB } from './radio/serial';
-import { compileDsp } from './shared/dsp-module';
+import { compileDsp, instantiateDsp } from './shared/dsp-module';
 import { createRing } from './shared/ring';
-import { Stat, type CwEvent, type DspMessage, type DspParams, type Mode, type RecordEvent, type RecordKind, type RecordMessage, type RenderConfig, type RenderMessage, type SourceEvent, type SourceMessage, type WavInfo } from './shared/types';
+import { MODES, SCOPE_ROW, Stat, type CwEvent, type DspMessage, type DspParams, type FilterDesign, type FilterResponse, type Mode, type RecordEvent, type RecordKind, type RecordMessage, type RenderConfig, type RenderMessage, type SourceEvent, type SourceMessage, type WavInfo } from './shared/types';
 import { openAudioInput, type AudioInput } from './sources/audio-input';
 import { GENERATOR_RATE } from './sources/generator';
 import captureUrl from './worklets/capture.ts?worker&url';
@@ -26,6 +26,8 @@ export class Engine {
   readonly stats = new Float64Array(this.statsSab);
   private readonly iq = createRing(1 << 17, 2);
   private readonly audioRing = createRing(1 << 17, 1);
+  /** The filtered signal, for the signal view. */
+  readonly scopeRing = createRing(1 << 14, SCOPE_ROW);
   private readonly render = new Worker(new URL('./workers/render.worker.ts', import.meta.url), { type: 'module' });
   private readonly dsp = new Worker(new URL('./workers/dsp.worker.ts', import.meta.url), { type: 'module' });
   private readonly source = new Worker(new URL('./workers/source.worker.ts', import.meta.url), { type: 'module' });
@@ -84,8 +86,25 @@ export class Engine {
     this.toRender({ type: 'config', config });
   }
 
+  /** The newest settings. A start takes them when it reaches the DSP, not when it was asked for. */
+  private params!: DspParams;
+
   setParams(params: DspParams): void {
+    this.params = params;
     this.dsp.postMessage({ type: 'params', params } satisfies DspMessage);
+  }
+
+  /** A copy of the DSP module that only designs filters, for the plot. */
+  private designer: ReturnType<typeof instantiateDsp> | undefined;
+
+  async filterResponse(f: FilterDesign): Promise<FilterResponse> {
+    const d = await (this.designer ??= this.module.then(instantiateDsp));
+    // Wide enough to show the skirts.
+    const span = Math.max(f.width, f.width / 2 + 1.5 * f.transition);
+    const points = 512;
+    const taps = d.filter_response(f.rate, MODES.indexOf(f.mode), f.width, f.window, f.stopDb, f.transition, span, points);
+    const out = new Float32Array(d.memory.buffer, d.audio_ptr(), points + 1);
+    return { taps, rate: out[points], db: out.slice(0, points), span };
   }
 
   /** Must first run inside a click handler, or the browser mutes the output. */
@@ -115,7 +134,7 @@ export class Engine {
     }
   }
 
-  private async begin(rate: number, params: DspParams, output: string): Promise<void> {
+  private async begin(rate: number, output: string): Promise<void> {
     const ctx = await this.ensureAudio(output);
     this.stats.fill(0, 1);
     this.stats[Stat.LevelDbfs] = -200;
@@ -125,10 +144,11 @@ export class Engine {
       module: await this.module,
       iq: this.iq,
       audio: this.audioRing,
+      scope: this.scopeRing,
       stats: this.statsSab,
       rate,
       outRate: ctx.sampleRate,
-      params,
+      params: this.params,
     } satisfies DspMessage);
   }
 
@@ -137,16 +157,16 @@ export class Engine {
     this.stopInput = async () => this.source.postMessage({ type: 'stop' } satisfies SourceMessage);
   }
 
-  async startGenerator(params: DspParams, output: string): Promise<number> {
+  async startGenerator(output: string): Promise<number> {
     await this.stop();
-    await this.begin(GENERATOR_RATE, params, output);
+    await this.begin(GENERATOR_RATE, output);
     this.startWorkerSource({ type: 'generator', iq: this.iq, stats: this.statsSab, rate: GENERATOR_RATE });
     return GENERATOR_RATE;
   }
 
-  async startFile(file: File, info: WavInfo, swap: boolean, params: DspParams, output: string): Promise<number> {
+  async startFile(file: File, info: WavInfo, swap: boolean, output: string): Promise<number> {
     await this.stop();
-    await this.begin(info.rate, params, output);
+    await this.begin(info.rate, output);
     this.startWorkerSource({ type: 'file', iq: this.iq, stats: this.statsSab, file, info, swap });
     return info.rate;
   }
@@ -164,14 +184,14 @@ export class Engine {
     return d;
   }
 
-  async startBulk(device: USBDevice, swap: boolean, params: DspParams, output: string): Promise<number> {
+  async startBulk(device: USBDevice, swap: boolean, output: string): Promise<number> {
     await this.stop();
-    await this.begin(BULK_RATE, params, output);
+    await this.begin(BULK_RATE, output);
     this.startWorkerSource({ type: 'webusb', iq: this.iq, stats: this.statsSab, serialNumber: device.serialNumber ?? undefined, rate: BULK_RATE, swap });
     return BULK_RATE;
   }
 
-  async startAudio(input: AudioInput, swap: boolean, params: DspParams, output: string): Promise<number> {
+  async startAudio(input: AudioInput, swap: boolean, output: string): Promise<number> {
     await this.stop();
     // Creating the output here keeps it inside the user's click.
     await this.ensureAudio(output);
@@ -189,7 +209,7 @@ export class Engine {
       };
       try {
         await ctx.audioWorklet.addModule(captureUrl);
-        await this.begin(ctx.sampleRate, params, output);
+        await this.begin(ctx.sampleRate, output);
         const node = new AudioWorkletNode(ctx, 'phasent-capture', {
           channelCount: 2,
           channelCountMode: 'explicit',

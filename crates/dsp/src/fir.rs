@@ -21,16 +21,119 @@ pub fn sinc(x: f64) -> f64 {
     if x.abs() < 1e-9 { 1.0 } else { (PI * x).sin() / (PI * x) }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Window {
+    Kaiser,
+    Rectangular,
+    Hann,
+    Hamming,
+    Blackman,
+    BlackmanHarris,
+}
+
+impl Window {
+    pub const ALL: [Window; 6] =
+        [Window::Kaiser, Window::Rectangular, Window::Hann, Window::Hamming, Window::Blackman, Window::BlackmanHarris];
+
+    pub fn from_u32(v: u32) -> Self {
+        Self::ALL[v.min(5) as usize]
+    }
+
+    /// Value at position `t` in -1..=1. `beta` shapes the Kaiser window only.
+    pub fn at(self, t: f64, beta: f64) -> f64 {
+        let sum = |a: &[f64]| a.iter().enumerate().map(|(k, a)| a * (PI * t * k as f64).cos()).sum();
+        match self {
+            Window::Kaiser => kaiser(t, beta),
+            Window::Rectangular => 1.0,
+            Window::Hann => sum(&[0.5, 0.5]),
+            Window::Hamming => sum(&[0.54, 0.46]),
+            Window::Blackman => sum(&[0.42, 0.5, 0.08]),
+            Window::BlackmanHarris => sum(&[0.35875, 0.48829, 0.14128, 0.01168]),
+        }
+    }
+
+    /// Transition width times filter length, both relative to the sample rate.
+    fn width(self, stop_db: f64) -> f64 {
+        match self {
+            Window::Kaiser => (stop_db - 7.95) / 14.36,
+            Window::Rectangular => 0.92,
+            Window::Hann => 3.1,
+            Window::Hamming => 3.3,
+            Window::Blackman => 5.5,
+            Window::BlackmanHarris => 7.4,
+        }
+    }
+}
+
+/// Kaiser's formula for the shape that reaches a stopband attenuation.
+pub fn kaiser_beta(stop_db: f64) -> f64 {
+    if stop_db > 50.0 {
+        0.1102 * (stop_db - 8.7)
+    } else if stop_db > 21.0 {
+        0.5842 * (stop_db - 21.0).powf(0.4) + 0.07886 * (stop_db - 21.0)
+    } else {
+        0.0
+    }
+}
+
+/// What the user can choose about the channel filter, besides its edges.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct FilterSpec {
+    pub window: Window,
+    /// Stopband attenuation, for the Kaiser window only: the others have a fixed one.
+    pub stop_db: f64,
+    /// From passband to stopband in Hz; 0 chooses a length that suits the width.
+    pub transition: f64,
+}
+
+impl Default for FilterSpec {
+    fn default() -> Self {
+        Self { window: Window::Kaiser, stop_db: 80.0, transition: 0.0 }
+    }
+}
+
+impl FilterSpec {
+    fn taps(&self, half_width: f64, rate: f64) -> usize {
+        if self.transition <= 0.0 {
+            // Narrow filters get steeper skirts at the price of more delay.
+            return if half_width < 300.0 { 1023 } else { 511 };
+        }
+        let n = (self.window.width(self.stop_db) * rate / self.transition).ceil() as usize;
+        n.clamp(15, MAX_CHANNEL_TAPS) | 1
+    }
+
+    /// `half_width` is the -6 dB edge in Hz.
+    pub fn design(&self, taps: &mut Vec<f32>, half_width: f64, rate: f64) {
+        let beta = kaiser_beta(self.stop_db);
+        windowed_lowpass(taps, self.taps(half_width, rate), half_width / rate, |t| self.window.at(t, beta));
+    }
+}
+
 /// Low-pass with unity DC gain. `cutoff` is the -6 dB point in cycles/sample.
 pub fn lowpass(taps: &mut Vec<f32>, n: usize, cutoff: f64, beta: f64) {
+    windowed_lowpass(taps, n, cutoff, |t| kaiser(t, beta));
+}
+
+fn windowed_lowpass(taps: &mut Vec<f32>, n: usize, cutoff: f64, window: impl Fn(f64) -> f64) {
     let mid = (n - 1) as f64 / 2.0;
     let h = |k: usize| {
         let t = k as f64 - mid;
-        sinc(2.0 * cutoff * t) * kaiser(t / mid.max(1.0), beta)
+        sinc(2.0 * cutoff * t) * window(t / mid.max(1.0))
     };
     let sum: f64 = (0..n).map(h).sum();
     taps.clear();
     taps.extend((0..n).map(|k| (h(k) / sum) as f32));
+}
+
+/// Gain in dB at `f` cycles/sample.
+pub fn response_db(taps: &[f32], f: f64) -> f64 {
+    let (mut re, mut im) = (0.0, 0.0);
+    for (k, &t) in taps.iter().enumerate() {
+        let (s, c) = (2.0 * PI * f * k as f64).sin_cos();
+        re += t as f64 * c;
+        im += t as f64 * s;
+    }
+    10.0 * (re * re + im * im + 1e-20).log10()
 }
 
 /// Stopband of at least 80 dB.
@@ -118,7 +221,7 @@ impl Decimator {
     }
 }
 
-const MAX_CHANNEL_TAPS: usize = 1023;
+const MAX_CHANNEL_TAPS: usize = 2047;
 const FADE: u32 = 256;
 
 /// Channel low-pass whose response can change while running. The old and new
@@ -141,11 +244,9 @@ impl ChannelFilter {
     }
 
     /// `half_width` is the -6 dB edge in Hz.
-    pub fn set(&mut self, half_width: f64, rate: f64) {
-        // Narrow filters get steeper skirts at the price of more delay.
-        let n = if half_width < 300.0 { MAX_CHANNEL_TAPS } else { 511 };
+    pub fn set(&mut self, half_width: f64, rate: f64, spec: &FilterSpec) {
         std::mem::swap(&mut self.taps, &mut self.old);
-        lowpass(&mut self.taps, n, half_width / rate, BETA_80DB);
+        spec.design(&mut self.taps, half_width, rate);
         self.fade = FADE;
     }
 
@@ -174,17 +275,6 @@ impl Default for ChannelFilter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::f64::consts::TAU;
-
-    fn response_db(taps: &[f32], f: f64) -> f64 {
-        let (mut re, mut im) = (0.0, 0.0);
-        for (k, &t) in taps.iter().enumerate() {
-            re += t as f64 * (TAU * f * k as f64).cos();
-            im += t as f64 * (TAU * f * k as f64).sin();
-        }
-        10.0 * (re * re + im * im).log10()
-    }
-
     #[test]
     fn channel_filter_edges() {
         let rate = 11718.75;
@@ -194,6 +284,37 @@ mod tests {
         assert!((response_db(&taps, 1200.0 / rate) + 6.0).abs() < 0.2);
         for f in (1280..5800).step_by(7) {
             assert!(response_db(&taps, f as f64 / rate) < -75.0, "{f} Hz");
+        }
+    }
+
+    /// The chosen transition width is kept, and outside it each window
+    /// attenuates at least as much as the app tells the user.
+    #[test]
+    fn windows_keep_their_specification() {
+        let rate = 11718.75;
+        let mut taps = Vec::new();
+        for (window, stop_db, promised) in [
+            (Window::Kaiser, 40.0, 39.0),
+            (Window::Kaiser, 60.0, 59.0),
+            (Window::Kaiser, 100.0, 98.0),
+            (Window::Rectangular, 0.0, 20.0),
+            (Window::Hann, 0.0, 43.0),
+            (Window::Hamming, 0.0, 51.0),
+            (Window::Blackman, 0.0, 73.0),
+            (Window::BlackmanHarris, 0.0, 100.0),
+        ] {
+            for transition in [100.0, 400.0] {
+                let spec = FilterSpec { window, stop_db, transition };
+                spec.design(&mut taps, 1200.0, rate);
+                let worst = (0..4600)
+                    .map(|k| 1200.0 + 0.5 * transition * 1.1 + k as f64)
+                    .filter(|f| *f < rate / 2.0)
+                    .map(|f| response_db(&taps, f / rate))
+                    .fold(-999.0, f64::max);
+                assert!(worst < -promised, "{window:?} {transition} Hz: {worst:.1} dB with {} taps", taps.len());
+                let passband = response_db(&taps, (1200.0 - 0.55 * transition) / rate);
+                assert!(passband.abs() < 1.0, "{window:?}: {passband:.2} dB in the passband");
+            }
         }
     }
 

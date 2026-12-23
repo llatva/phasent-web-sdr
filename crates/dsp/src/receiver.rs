@@ -11,11 +11,12 @@ use crate::{
     cw::CwDecoder,
     denoise::Denoiser,
     eq::Eq,
-    fir::{ChannelFilter, Decimator},
+    fir::{ChannelFilter, Decimator, FilterSpec},
     frontend::FrontEnd,
     notch::Notch,
     osc::Osc,
     resample::Resampler,
+    scope::{Scope, ScopeSpec},
 };
 use std::f64::consts::TAU;
 
@@ -143,15 +144,22 @@ pub struct Receiver {
     hang: u32,
     gate: f32,
     cw: Option<CwDecoder>,
+    filter_spec: FilterSpec,
+    scope: Option<Scope>,
     cw_phase: u32,
     /// Passband centre in the I/Q stream that the decoder last saw.
     cw_centre: f64,
 }
 
+/// Decimation factor and sample rate of a mode's channel filter.
+pub fn channel_rate(rate: f64, mode: Mode) -> (usize, f64) {
+    let factor = (rate / mode.target_rate()).round().max(1.0) as usize;
+    (factor, rate / factor as f64)
+}
+
 impl Channel {
     fn new(rate: f64, out_rate: f64, mode: Mode) -> Self {
-        let factor = (rate / mode.target_rate()).round().max(1.0) as usize;
-        let low = rate / factor as f64;
+        let (factor, low) = channel_rate(rate, mode);
         Self {
             rate: low,
             decim: Decimator::new(factor),
@@ -200,6 +208,8 @@ impl Receiver {
             hang: 0,
             gate: 1.0,
             cw: None,
+            filter_spec: FilterSpec::default(),
+            scope: None,
             cw_phase: 0,
             cw_centre: 0.0,
         };
@@ -227,7 +237,27 @@ impl Receiver {
 
     fn apply_filter(&mut self) {
         let half = ((self.hi - self.lo) / 2.0).clamp(20.0, self.ch.rate * 0.34);
-        self.ch.filter.set(half, self.ch.rate);
+        self.ch.filter.set(half, self.ch.rate, &self.filter_spec);
+    }
+
+    /// Window and steepness of the channel filter.
+    pub fn set_filter(&mut self, spec: FilterSpec) {
+        // Every change cross-fades, so do nothing without one.
+        if spec != self.filter_spec {
+            self.filter_spec = spec;
+            self.apply_filter();
+        }
+    }
+
+    /// Collects the filtered signal for the constellation, phasor and eye views.
+    pub fn set_scope(&mut self, spec: Option<ScopeSpec>) {
+        if spec != self.scope.as_ref().map(Scope::spec) {
+            self.scope = spec.map(|s| Scope::new(s, self.ch.rate));
+        }
+    }
+
+    pub fn scope(&mut self) -> Option<&mut Scope> {
+        self.scope.as_mut()
     }
 
     fn apply_osc(&mut self) {
@@ -259,6 +289,7 @@ impl Receiver {
         (self.mode, self.lo, self.hi, self.pitch) = (mode, lo.min(hi), hi.max(lo), pitch);
         if rebuild {
             self.ch = Channel::new(self.rate, self.out_rate, mode);
+            self.scope = self.scope.as_ref().map(|s| Scope::new(s.spec(), self.ch.rate));
             self.apply_channel();
         } else {
             if refilter {
@@ -359,6 +390,9 @@ impl Receiver {
             let (i, q) = self.osc.mix(i, q);
             let Some((i, q)) = ch.decim.push(i, q) else { continue };
             let (i, q) = ch.filter.process(i, q);
+            if let Some(scope) = &mut self.scope {
+                scope.push(i, q);
+            }
             if let Some(cw) = &mut self.cw {
                 self.cw_phase += 1;
                 if self.cw_phase >= CW_STEP {

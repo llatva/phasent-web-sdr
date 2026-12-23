@@ -117,6 +117,21 @@ export function Waterfall(props: { app: App }) {
     c.fillStyle = marks.dial;
     c.fillRect(Math.round(dial), top + SCALE_HEIGHT, 1, h);
 
+    // Middle of the passband: the signal view takes this as the carrier.
+    if (s.scopeOpen && app.running()) {
+      const x = Math.round((a + b) / 2) + 0.5;
+      c.lineWidth = 1;
+      c.setLineDash([5, 4]);
+      for (const [y0, y1, colour] of [[0, top, ui.warn], [top + SCALE_HEIGHT, h, marks.plain]] as const) {
+        c.strokeStyle = colour;
+        c.beginPath();
+        c.moveTo(x, y0);
+        c.lineTo(x, y1);
+        c.stroke();
+      }
+      c.setLineDash([]);
+    }
+
     // Frequency scale.
     c.fillStyle = ui.surface;
     c.fillRect(0, top, w, SCALE_HEIGHT);

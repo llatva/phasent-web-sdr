@@ -13,7 +13,7 @@ A browser-based SDR receiver for the PhasentRX, which also works with other rece
 | W5 | Done: synchronous AM, narrow FM, EQ, noise blanker, noise reduction, automatic notch |
 | W6 | Done: settings files, eleven themes with editor, bookmarks, band markers, I/Q and audio recording |
 | Other I/Q receivers | Done: any stereo audio input, tuned by hand or with `FA` CAT commands. Tested with simulated radios only |
-| W7 | Not started |
+| W7 | Decoders not started. The signal view (constellation, phasor, eye) with symbol timing and carrier recovery is done, tested with generated signals only |
 | W8 | Offline install, licence notices and the phone layout done; accessibility review not started |
 | F1–F3 (firmware) | Not started. F1 blocks useful reception: half of the samples are missing |
 

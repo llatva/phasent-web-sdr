@@ -3,6 +3,7 @@ import type { App } from '../app';
 import { DEFAULTS, EDGE_LIMIT, FFT_SIZES, filterPresets, fromJson, SQUELCH_OFF, STEPS, toJson, type AgcSpeed, type BlankerLevel } from '../settings/settings';
 import { Bookmarks } from './Bookmarks';
 import { Check, download, FileButton, Section, Select, Slider } from './controls';
+import { FilterDesign } from './FilterDesign';
 import { RadioSetup } from './RadioSetup';
 import { RecordSection } from './RecordSection';
 import { ThemeSection } from './ThemeSection';
@@ -43,6 +44,8 @@ export function ReceiverPanel(props: { app: App }) {
           </Show>
         </div>
       </Section>
+
+      <FilterDesign app={app} />
 
       <Section app={props.app} title="Audio">
         <Select label="AGC" value={s.agc} onChange={(v: AgcSpeed) => set('agc', v)}

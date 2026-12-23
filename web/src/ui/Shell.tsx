@@ -9,6 +9,7 @@ import { bandMhz } from '../settings/bands';
 import { canInstall, install, update, updateReady } from '../offline';
 import { narrow } from './narrow';
 import { RadioSetup } from './RadioSetup';
+import { Scope } from './Scope';
 import { Shortcuts } from './Shortcuts';
 import { Splitter } from './Splitter';
 import { StatusBar } from './StatusBar';
@@ -46,6 +47,7 @@ export function Shell(props: { app: App }) {
       '0': () => app.setView(0, app.rate()),
       b: () => app.addBookmark(''),
       f: app.nextPreset,
+      s: () => app.setSettings('scopeOpen', (v) => !v),
       '?': () => shortcuts.showModal(),
       m: () => app.setMuted(!app.muted()),
       r: () => toggle('left'),
@@ -133,20 +135,25 @@ export function Shell(props: { app: App }) {
             <span>MHz</span>
           </div>
         </Show>
-        <div class="plot">
-          <Waterfall app={app} />
-          <Show when={!app.running()}>
-            <Start app={app} />
-          </Show>
-          <div class="bottom">
-            <Show when={app.running()}>
-              <Zoom app={app} />
+        <div class="views">
+          <div class="plot">
+            <Waterfall app={app} />
+            <Show when={!app.running()}>
+              <Start app={app} />
             </Show>
-            <Notices app={app} />
-            <Show when={app.running() && app.settings.mode === 'cw' && app.settings.cwDecode}>
-              <CwText app={app} />
-            </Show>
+            <div class="bottom">
+              <Show when={app.running()}>
+                <Zoom app={app} />
+              </Show>
+              <Notices app={app} />
+              <Show when={app.running() && app.settings.mode === 'cw' && app.settings.cwDecode}>
+                <CwText app={app} />
+              </Show>
+            </div>
           </div>
+          <Show when={app.running() && app.settings.scopeOpen}>
+            <Scope app={app} />
+          </Show>
         </div>
       </main>
       <Show when={!narrow()} fallback={<Show when={drawer()}><div class="backdrop" onClick={() => setDrawer(undefined)} /></Show>}>
@@ -194,10 +201,12 @@ function Zoom(props: { app: App }) {
   const app = props.app;
   const full = () => app.view().span >= app.rate();
   return (
-    <div class="zoom" role="group" aria-label="Zoom">
+    <div class="zoom" role="group" aria-label="Zoom and signal view">
       <button aria-label="Zoom out" title="Zoom out (key -)" disabled={full()} onClick={() => app.zoom(1 / 2)}>−</button>
       <button aria-label="Zoom in" title="Zoom in (key +). Shift + drag zooms to a range." disabled={app.view().span <= MIN_SPAN} onClick={() => app.zoom(2)}>+</button>
       <button title="Show the whole band (key 0)" disabled={full()} onClick={() => app.setView(0, app.rate())}>Full</button>
+      <button aria-pressed={app.settings.scopeOpen} title="Constellation, phasor and eye diagram of the filtered signal (key S)"
+        onClick={() => app.setSettings('scopeOpen', (v) => !v)}>Signal view</button>
     </div>
   );
 }

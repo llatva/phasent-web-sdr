@@ -1,6 +1,6 @@
 import { instantiateDsp, type DspExports } from '../shared/dsp-module';
 import { RingReader, RingWriter } from '../shared/ring';
-import { MODES, Stat, type CwEvent, type DspMessage, type DspParams } from '../shared/types';
+import { MODES, SCOPE_ROW, Stat, type CwEvent, type DspMessage, type DspParams } from '../shared/types';
 
 /** Frames per DSP call: about 5 ms at 93.75 kHz. */
 const BLOCK = 512;
@@ -8,11 +8,15 @@ const BLOCK = 512;
 const TARGET_MS = 60;
 
 let dsp: DspExports | undefined;
+/** The newest settings. They can change while the module is still starting. */
+let params: DspParams;
 let generation = 0;
 
 function apply(d: DspExports, p: DspParams): void {
+  d.rx_set_filter(p.shape.window, p.shape.stopDb, p.shape.transition);
   d.rx_set_mode(MODES.indexOf(p.mode), p.lo, p.hi, p.pitch);
   d.rx_set_offset(p.offset);
+  d.rx_set_scope(p.scope ? 1 : 0, p.scope?.baud ?? 1, p.scope?.order ?? 0, p.scope?.fsk ? 1 : 0);
   d.rx_set_cw_decoder(p.cwDecode ? 1 : 0);
   d.rx_set_agc(p.agcMs, p.manualDb);
   d.rx_set_volume(p.volume);
@@ -25,21 +29,25 @@ function apply(d: DspExports, p: DspParams): void {
 self.onmessage = async (ev: MessageEvent<DspMessage>) => {
   const m = ev.data;
   if (m.type === 'params') {
-    if (dsp) apply(dsp, m.params);
+    params = m.params;
+    if (dsp) apply(dsp, params);
     return;
   }
   const mine = ++generation;
   dsp = undefined;
   if (m.type === 'stop') return;
+  params = m.params;
   const d = await instantiateDsp(m.module);
   if (mine !== generation) return;
   d.rx_init(m.rate, m.outRate);
-  apply(d, m.params);
+  apply(d, params);
   dsp = d;
 
   const stats = new Float64Array(m.stats);
   const iq = new RingReader(m.iq);
   const audio = new RingWriter(m.audio);
+  const scope = new RingWriter(m.scope);
+  let rows = new Float32Array(0);
   let input = new Float32Array(0);
   let output = input;
   const target = (TARGET_MS / 1000) * m.outRate;
@@ -53,6 +61,7 @@ self.onmessage = async (ev: MessageEvent<DspMessage>) => {
     if (input.buffer === d.memory.buffer) return;
     input = new Float32Array(d.memory.buffer, d.input_ptr(), BLOCK * 2);
     output = new Float32Array(d.memory.buffer, d.audio_ptr(), 32768);
+    rows = new Float32Array(d.memory.buffer, d.rx_scope_ptr(), BLOCK * SCOPE_ROW);
   };
   let wpm = 0;
   const decoder = new TextDecoder();
@@ -75,8 +84,10 @@ self.onmessage = async (ev: MessageEvent<DspMessage>) => {
     const t0 = performance.now();
     iq.read(input, BLOCK);
     const n = d.rx_process(BLOCK);
+    const seen = d.rx_scope();
     views(); // So may the Morse decoder.
     audio.write(output, n);
+    if (seen) scope.write(rows, seen);
 
     // Follow the sound card's clock: a fuller queue means slightly less output.
     fill += 0.01 * (Math.min(audio.fill(), 4 * target) - fill);
@@ -94,6 +105,8 @@ self.onmessage = async (ev: MessageEvent<DspMessage>) => {
     stats[Stat.Flags] = d.rx_flags();
     stats[Stat.BalanceGain] = d.rx_balance_gain();
     stats[Stat.BalancePhase] = d.rx_balance_phase();
+    stats[Stat.ScopeCarrier] = d.rx_scope_carrier();
+    stats[Stat.ScopeLock] = d.rx_scope_lock();
     if (t1 - since > 500) {
       stats[Stat.DspLoad] = busy / (t1 - since);
       stats[Stat.AudioFillMs] = (fill / m.outRate) * 1000;

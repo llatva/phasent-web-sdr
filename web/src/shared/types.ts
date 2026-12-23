@@ -24,8 +24,37 @@ export const Stat = {
   /** I/Q correction in use, for the waterfall. A gain of 0 means none yet. */
   BalanceGain: 14,
   BalancePhase: 15,
-  COUNT: 16,
+  /** Signal view: carrier in Hz from the middle of the passband, and how well it is held, 0 to 1. */
+  ScopeCarrier: 16,
+  ScopeLock: 17,
+  COUNT: 18,
 } as const;
+
+/** Values per frame of the signal-view ring; see crates/dsp/src/scope.rs. */
+export const SCOPE_ROW = 6;
+
+/** The channel filter apart from its edges. `window` is an index in the order of `Window` in crates/dsp/src/fir.rs. */
+export interface FilterShape {
+  window: number;
+  stopDb: number;
+  /** Hz; 0 = automatic. */
+  transition: number;
+}
+
+export interface FilterDesign extends FilterShape {
+  rate: number;
+  mode: Mode;
+  width: number;
+}
+
+export interface FilterResponse {
+  taps: number;
+  /** Sample rate of the filter. */
+  rate: number;
+  /** Gain from the middle of the passband to `span` Hz away. */
+  db: Float32Array;
+  span: number;
+}
 
 export interface DspParams {
   /** Dial minus stream centre. */
@@ -50,10 +79,13 @@ export interface DspParams {
   notch: boolean;
   /** Decode Morse to text; only works in CW. */
   cwDecode: boolean;
+  shape: FilterShape;
+  /** Signal view, or undefined while it is closed. */
+  scope: { baud: number; order: number; fsk: boolean } | undefined;
 }
 
 export type DspMessage =
-  | { type: 'start'; module: WebAssembly.Module; iq: Ring; audio: Ring; stats: SharedArrayBuffer; rate: number; outRate: number; params: DspParams }
+  | { type: 'start'; module: WebAssembly.Module; iq: Ring; audio: Ring; scope: Ring; stats: SharedArrayBuffer; rate: number; outRate: number; params: DspParams }
   | { type: 'params'; params: DspParams }
   | { type: 'stop' };
 

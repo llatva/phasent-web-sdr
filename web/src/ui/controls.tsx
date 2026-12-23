@@ -18,6 +18,9 @@ export function Slider(props: {
       <output>{props.text}</output>
       <input
         type="range"
+        // The label belongs to its first field, which is the output.
+        aria-label={props.label}
+        aria-valuetext={props.text}
         min={props.min}
         max={props.max}
         step={props.step ?? 1}

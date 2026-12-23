@@ -14,6 +14,29 @@ export const STEPS = [1, 10, 50, 100, 500, 1000, 5000, 9000, 10000];
 export const BLANKER = { off: 0, low: 20, medium: 10, high: 5 } as const;
 export type BlankerLevel = keyof typeof BLANKER;
 
+/** Order matches `Window` in crates/dsp/src/fir.rs. The level is the highest one outside the passband. */
+export const WINDOWS = {
+  kaiser: 'Kaiser',
+  rectangular: 'Rectangular, −21 dB',
+  hann: 'Hann, −44 dB',
+  hamming: 'Hamming, −52 dB',
+  blackman: 'Blackman, −74 dB',
+  blackmanHarris: 'Blackman-Harris, −100 dB',
+} as const;
+export type WindowName = keyof typeof WINDOWS;
+/** Limits of the filter's transition width in Hz. */
+export const TRANSITION = { min: 10, max: 3000 } as const;
+
+export const SCOPE_VIEWS = ['constellation', 'phasor', 'eye'] as const;
+export type ScopeView = (typeof SCOPE_VIEWS)[number];
+/** Phase states of the carrier recovery; 0 is off. */
+export type CarrierOrder = 0 | 2 | 4 | 8;
+export const BAUD = {
+  min: 5,
+  max: 4800,
+  common: [[31.25, 'PSK31'], [45.45, 'RTTY'], [50, 'RTTY, weather'], [62.5, 'PSK63'], [125, 'PSK125'], [300, 'HF packet'], [500, ''], [1200, 'VHF packet'], [2400, 'HF modems']],
+} as const;
+
 export interface Bookmark {
   id: string;
   name: string;
@@ -29,6 +52,11 @@ export interface Settings {
   step: number;
   /** Passband edges relative to the dial, for each mode. */
   filters: Record<Mode, { lo: number; hi: number }>;
+  filterWindow: WindowName;
+  /** Stopband attenuation of the Kaiser window in dB. */
+  filterStopDb: number;
+  /** Hz from passband to stopband; 0 is automatic. */
+  filterTransition: number;
   cwPitch: number;
   cwDecode: boolean;
   agc: AgcSpeed;
@@ -66,6 +94,12 @@ export interface Settings {
   /** dBm at 0 dBFS with 0 dB ADC gain. */
   smeterOffset: number;
   recordBits: 16 | 24;
+  scopeOpen: boolean;
+  scopeView: ScopeView;
+  scopeBaud: number;
+  scopeCarrier: CarrierOrder;
+  /** What the eye and the symbol timing use: level and phase, or frequency. */
+  scopeSignal: 'iq' | 'fm';
   bookmarks: Bookmark[];
   bandRegion: Region;
   theme: ThemeId;
@@ -100,7 +134,7 @@ export const BAUD_RATES = [4800, 9600, 19_200, 38_400, 57_600, 115_200] as const
 
 export const PANEL_WIDTH = { min: 240, max: 600 } as const;
 
-export const SECTIONS = ['Filter', 'Audio', 'Noise', 'Radio', 'Bookmarks', 'Record', 'Display', 'Theme', 'Settings file', 'Diagnostics'] as const;
+export const SECTIONS = ['Filter', 'Filter design', 'Audio', 'Noise', 'Radio', 'Bookmarks', 'Record', 'Display', 'Theme', 'Settings file', 'Diagnostics'] as const;
 export type SectionTitle = (typeof SECTIONS)[number];
 
 export const SQUELCH_OFF = -140;
@@ -117,6 +151,9 @@ export const DEFAULTS: Settings = {
     sam: { lo: -4500, hi: 4500 },
     nfm: { lo: -6000, hi: 6000 },
   },
+  filterWindow: 'kaiser',
+  filterStopDb: 80,
+  filterTransition: 0,
   cwPitch: 700,
   cwDecode: true,
   agc: 'medium',
@@ -144,6 +181,11 @@ export const DEFAULTS: Settings = {
   customOffsetHz: 0,
   smeterOffset: 0,
   recordBits: 16,
+  scopeOpen: false,
+  scopeView: 'constellation',
+  scopeBaud: 31.25,
+  scopeCarrier: 2,
+  scopeSignal: 'iq',
   bookmarks: [],
   bandRegion: 1,
   theme: 'phasent',
@@ -226,6 +268,9 @@ const CHECKS: { [K in keyof Settings]: Check<Settings[K]> } = {
   mode: oneOf(Object.keys(DEFAULTS.filters) as Mode[]),
   step: oneOf(STEPS),
   filters,
+  filterWindow: oneOf(Object.keys(WINDOWS) as WindowName[]),
+  filterStopDb: num(30, 100),
+  filterTransition: (v): v is number => v === 0 || num(TRANSITION.min, TRANSITION.max)(v),
   cwPitch: num(300, 1200),
   cwDecode: bool,
   agc: oneOf(Object.keys(AGC_MS) as AgcSpeed[]),
@@ -254,6 +299,11 @@ const CHECKS: { [K in keyof Settings]: Check<Settings[K]> } = {
   customOffsetHz: num(-100_000, 100_000),
   smeterOffset: num(-150, 150),
   recordBits: oneOf([16, 24] as const),
+  scopeOpen: bool,
+  scopeView: oneOf(SCOPE_VIEWS),
+  scopeBaud: num(BAUD.min, BAUD.max),
+  scopeCarrier: oneOf([0, 2, 4, 8] as const),
+  scopeSignal: oneOf(['iq', 'fm'] as const),
   bookmarks,
   bandRegion: oneOf([0, 1, 2, 3] as const),
   theme: (v): v is string => typeof v === 'string',

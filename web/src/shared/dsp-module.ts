@@ -25,6 +25,13 @@ export interface DspExports {
   rx_cw_text(): number;
   rx_cw_text_ptr(): number;
   rx_cw_wpm(): number;
+  rx_set_filter(window: number, stopDb: number, transition: number): void;
+  filter_response(rate: number, mode: number, width: number, window: number, stopDb: number, transition: number, span: number, points: number): number;
+  rx_set_scope(on: number, baud: number, order: number, fsk: number): void;
+  rx_scope(): number;
+  rx_scope_ptr(): number;
+  rx_scope_carrier(): number;
+  rx_scope_lock(): number;
   spec_init(n: number): void;
   spec_feed(frames: number, gain: number, phase: number): void;
   spec_compute(avg: number, decay: number): void;

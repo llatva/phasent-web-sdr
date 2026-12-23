@@ -3,7 +3,9 @@
 //! thread, so plain statics are safe here.
 
 use phasent_dsp::{
-    receiver::{Mode, Receiver},
+    fir::{response_db, FilterSpec, Window},
+    receiver::{channel_rate, Mode, Receiver},
+    scope::{ScopeSpec, ROW},
     spectrum::Spectrum,
 };
 use std::ptr::addr_of_mut;
@@ -16,6 +18,8 @@ static mut INPUT: [f32; 2 * MAX_FRAMES] = [0.0; 2 * MAX_FRAMES];
 static mut AUDIO: [f32; MAX_AUDIO] = [0.0; MAX_AUDIO];
 /// Decoded Morse, UTF-8. A block yields a few characters at most.
 static mut TEXT: [u8; 1024] = [0; 1024];
+/// Rows for the signal views, see `phasent_dsp::scope`.
+static mut SCOPE: [f32; ROW * MAX_FRAMES] = [0.0; ROW * MAX_FRAMES];
 static mut RX: Option<Receiver> = None;
 static mut SPEC: Option<Spectrum> = None;
 
@@ -149,6 +153,60 @@ pub extern "C" fn rx_cw_text_ptr() -> *const u8 {
 #[no_mangle]
 pub extern "C" fn rx_cw_wpm() -> f32 {
     rx().cw_wpm()
+}
+
+fn filter_spec(window: u32, stop_db: f64, transition: f64) -> FilterSpec {
+    FilterSpec { window: Window::from_u32(window), stop_db, transition }
+}
+
+#[no_mangle]
+pub extern "C" fn rx_set_filter(window: u32, stop_db: f64, transition: f64) {
+    rx().set_filter(filter_spec(window, stop_db, transition))
+}
+
+/// Designs the filter that the receiver would use, and writes its response to
+/// `audio_ptr`: `points` values in dB from the middle of the passband to
+/// `span` Hz away, then the channel's sample rate. Returns the filter length.
+#[no_mangle]
+pub extern "C" fn filter_response(
+    rate: f64, mode: u32, width: f64, window: u32, stop_db: f64, transition: f64, span: f64, points: usize,
+) -> usize {
+    let out = unsafe { &mut *addr_of_mut!(AUDIO) };
+    let (_, low) = channel_rate(rate, Mode::from_u32(mode));
+    let mut taps = Vec::new();
+    filter_spec(window, stop_db, transition).design(&mut taps, width / 2.0, low);
+    let points = points.clamp(2, 4096);
+    for (k, y) in out[..points].iter_mut().enumerate() {
+        *y = response_db(&taps, span * k as f64 / (points - 1) as f64 / low) as f32;
+    }
+    out[points] = low as f32;
+    taps.len()
+}
+
+#[no_mangle]
+pub extern "C" fn rx_set_scope(on: u32, baud: f64, order: u32, fsk: u32) {
+    rx().set_scope((on != 0).then_some(ScopeSpec { baud, order, fsk: fsk != 0 }))
+}
+
+/// Moves the newest rows to `rx_scope_ptr` and returns their number.
+#[no_mangle]
+pub extern "C" fn rx_scope() -> usize {
+    rx().scope().map_or(0, |s| s.take(unsafe { &mut *addr_of_mut!(SCOPE) }))
+}
+
+#[no_mangle]
+pub extern "C" fn rx_scope_ptr() -> *const f32 {
+    addr_of_mut!(SCOPE) as *const f32
+}
+
+#[no_mangle]
+pub extern "C" fn rx_scope_carrier() -> f64 {
+    rx().scope().map_or(0.0, |s| s.carrier_hz())
+}
+
+#[no_mangle]
+pub extern "C" fn rx_scope_lock() -> f64 {
+    rx().scope().map_or(0.0, |s| s.lock())
 }
 
 #[no_mangle]

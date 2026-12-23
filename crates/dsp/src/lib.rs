@@ -13,4 +13,5 @@ pub mod notch;
 pub mod osc;
 pub mod receiver;
 pub mod resample;
+pub mod scope;
 pub mod spectrum;

@@ -91,7 +91,13 @@ kbd { font: 12px var(--mono); padding: 0 5px; border: 1px solid var(--line); bor
 .source + .toggle:last-child { margin-left: 0; }
 
 main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.plot { flex: 1; position: relative; min-height: 0; }
+.views { flex: 1; display: flex; min-height: 0; }
+.plot { flex: 1; position: relative; min-width: 0; min-height: 0; }
+.scope { width: clamp(270px, 36%, 380px); display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line); overflow-y: auto; scrollbar-width: thin; }
+.scope-head { display: flex; justify-content: space-between; gap: 6px; padding: 8px; }
+.scope canvas { flex: 1 1 0; min-height: 160px; width: 100%; background: var(--bg); }
+.scope .section { padding-top: 8px; }
+.response { display: block; width: 100%; background: var(--bg); border-radius: 6px; }
 .bands { display: flex; align-items: center; gap: 4px; padding: 4px 10px; overflow-x: auto; scrollbar-width: none; background: var(--surface); border-bottom: 1px solid var(--line); }
 .bands span { color: var(--dim); padding-left: 4px; }
 .bands button { flex: 1; padding: 2px 6px; min-height: 24px; }
@@ -149,6 +155,7 @@ main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min
 .zoom button:first-child { border-radius: var(--radius) 0 0 var(--radius); }
 .zoom button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
 .zoom button:disabled { opacity: 1; color: var(--dim); }
+.zoom button[aria-pressed='true'] { color: var(--onAccent); background: var(--accent); }
 .cw {
   display: flex; align-items: flex-end; gap: 12px; padding: 6px 12px; pointer-events: auto;
   background: color-mix(in srgb, var(--surface) 82%, transparent); border-top: 1px solid var(--line);
@@ -173,8 +180,8 @@ main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min
 .splitter:hover::after, .splitter.dragging::after, .splitter:focus-visible::after { background: var(--accent); }
 .splitter:focus-visible { outline: 0; }
 details { border-bottom: 1px solid var(--line); }
-summary { padding: 4px 14px; font-weight: 600; cursor: pointer; }
-.section { display: flex; flex-direction: column; gap: 7px; padding: 1px 14px 8px; }
+summary { padding: 3px 14px; font-weight: 600; cursor: pointer; }
+.section { display: flex; flex-direction: column; gap: 7px; padding: 1px 14px 6px; }
 .section > button { align-self: flex-start; }
 .section .row { display: flex; gap: 8px; }
 .slider { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; }
@@ -187,7 +194,7 @@ summary { padding: 4px 14px; font-weight: 600; cursor: pointer; }
 .eq legend { padding: 0 0 2px; }
 .eq label { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 44px; min-width: 0; font-size: 12px; }
 .eq output { font-family: var(--mono); }
-.eq input { writing-mode: vertical-lr; direction: rtl; height: 58px; width: 20px; }
+.eq input { writing-mode: vertical-lr; direction: rtl; height: 50px; width: 20px; }
 .note { margin: 0; color: var(--dim); }
 .note:empty { display: none; }
 dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin: 0; }
@@ -266,6 +273,7 @@ input[type='color'] { width: 28px; min-height: 24px; height: 24px; padding: 2px 
   /* The status row names the source too. */
   .source span { display: none; }
 
+  .scope { overscroll-behavior: contain; }
   .panel { grid-area: main; z-index: 3; width: min(340px, 88vw); border: 0; overscroll-behavior: contain; }
   .left { justify-self: start; }
   .right { justify-self: end; }
@@ -286,4 +294,8 @@ input[type='color'] { width: 28px; min-height: 24px; height: 24px; padding: 2px 
 @media (max-height: 500px) and (pointer: coarse) {
   .dial, :root[data-font='retro'] .dial { font-size: 24px; }
   :root[data-font='retro'] .toggle span { display: none; }
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .views { flex-direction: column; }
+  .scope { width: auto; height: 55%; border-left: 0; border-top: 1px solid var(--line); }
 }
